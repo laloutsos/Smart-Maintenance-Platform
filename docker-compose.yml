@@ -1,0 +1,25 @@
+services:
+  db:
+    image: postgres:17
+    container_name: smartmaintain_db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: smartmaintain
+      POSTGRES_PASSWORD: smartmaintain_dev
+      POSTGRES_DB: smartmaintain
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U smartmaintain -d smartmaintain" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
