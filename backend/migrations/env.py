@@ -8,6 +8,7 @@ from sqlalchemy import engine_from_config, pool
 from dotenv import load_dotenv
 from app.models.sensor_measurement import SensorMeasurement
 from app.models.alert import Alert
+from app.models.work_order import WorkOrder
 
 # Load environment variables from the project root
 project_root = Path(__file__).resolve().parents[2]

@@ -1,8 +1,6 @@
-
 from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
-
+from typing import Literal
 
 class AlertResponse(BaseModel):
     id: int
@@ -24,3 +22,6 @@ class AlertListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+class AlertUpdate(BaseModel):
+    status: Literal["open", "in_progress", "resolved"]

@@ -1,4 +1,3 @@
-
 import json
 from datetime import datetime
 
@@ -9,6 +8,9 @@ from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
 from app.models.alert import Alert
 from app.services.anomaly_detector import detect_anomalies
+from app.services.work_order_service import (
+    create_work_order_from_alert
+)
 
 
 def on_message(client, userdata, message):
@@ -55,18 +57,32 @@ def on_message(client, userdata, message):
 
         # Save detected anomalies as alerts
         for anomaly in anomalies:
-
             new_alert = Alert(
                 asset_id=asset_id,
                 sensor=anomaly["sensor"],
                 value=anomaly["value"],
                 threshold=anomaly["threshold"],
                 message=anomaly["message"],
-                severity="warning",
+                severity=anomaly.get("severity", "warning"),
                 status="open"
             )
 
             db.add(new_alert)
+
+            # Generate database ID for the new alert
+            db.flush()
+
+            # Automatically create a work order if necessary
+            work_order = create_work_order_from_alert(
+                db,
+                new_alert
+            )
+
+            if work_order is not None:
+                print(
+                    f"Automatic Work Order created: "
+                    f"{work_order.title}"
+                )
 
         # Commit measurement and alerts together
         db.commit()

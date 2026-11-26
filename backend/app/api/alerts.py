@@ -5,6 +5,12 @@ from app.database import get_db
 from app.models.alert import Alert
 from app.schemas.alert import AlertResponse, AlertListResponse
 
+from app.schemas.alert import (
+    AlertResponse,
+    AlertListResponse,
+    AlertUpdate
+)
+
 
 router = APIRouter(
     prefix="/api/v1/alerts",
@@ -70,5 +76,26 @@ def get_alert(
             status_code=404,
             detail="Alert not found"
         )
+
+    return alert
+
+@router.patch("/{alert_id}", response_model=AlertResponse)
+def update_alert(
+    alert_id: int,
+    alert_data: AlertUpdate,
+    db: Session = Depends(get_db)
+):
+    alert = db.get(Alert, alert_id)
+
+    if alert is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found"
+        )
+
+    alert.status = alert_data.status
+
+    db.commit()
+    db.refresh(alert)
 
     return alert
