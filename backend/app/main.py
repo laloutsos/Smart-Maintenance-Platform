@@ -3,6 +3,8 @@ from fastapi import FastAPI
 
 from app.api.assets import router as assets_router
 
+from app.api.measurements import router as measurements_router
+
 app = FastAPI(
     title="SmartMaintain API",
     description="IoT Predictive Maintenance Platform",
@@ -10,6 +12,7 @@ app = FastAPI(
 )
 
 app.include_router(assets_router)
+app.include_router(measurements_router)
 
 
 @app.get("/")
