@@ -1,9 +1,7 @@
-
 from fastapi import FastAPI
-
 from app.api.assets import router as assets_router
-
 from app.api.measurements import router as measurements_router
+from app.api.alerts import router as alerts_router
 
 app = FastAPI(
     title="SmartMaintain API",
@@ -13,7 +11,7 @@ app = FastAPI(
 
 app.include_router(assets_router)
 app.include_router(measurements_router)
-
+app.include_router(alerts_router)
 
 @app.get("/")
 def root():
