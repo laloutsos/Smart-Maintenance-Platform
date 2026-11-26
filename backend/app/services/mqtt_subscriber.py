@@ -7,6 +7,8 @@ import paho.mqtt.client as mqtt
 from app.database import SessionLocal
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
+from app.models.alert import Alert
+from app.services.anomaly_detector import detect_anomalies
 
 
 def on_message(client, userdata, message):
@@ -19,7 +21,7 @@ def on_message(client, userdata, message):
         measurement = json.loads(payload)
 
         # Extract asset ID from the MQTT topic
-        # Example: smartmaintain/assets/1/telemetry
+        # Example: smartmaintain/assets/2/telemetry
         topic_parts = message.topic.split("/")
         asset_id = int(topic_parts[2])
 
@@ -46,20 +48,54 @@ def on_message(client, userdata, message):
 
         # Save measurement to PostgreSQL
         db.add(new_measurement)
+        db.flush()
+
+        # Check measurement for anomalies
+        anomalies = detect_anomalies(measurement)
+
+        # Save detected anomalies as alerts
+        for anomaly in anomalies:
+
+            new_alert = Alert(
+                asset_id=asset_id,
+                sensor=anomaly["sensor"],
+                value=anomaly["value"],
+                threshold=anomaly["threshold"],
+                message=anomaly["message"],
+                severity="warning",
+                status="open"
+            )
+
+            db.add(new_alert)
+
+        # Commit measurement and alerts together
         db.commit()
         db.refresh(new_measurement)
 
         print("Measurement saved successfully!")
         print(f"Database ID: {new_measurement.id}")
-        print(f"Asset ID: {new_measurement.asset_id}")
+        print(f"Asset ID: {asset_id}")
         print(f"Temperature: {new_measurement.temperature_c} °C")
         print(f"Vibration: {new_measurement.vibration_mm_s} mm/s")
         print(f"Power: {new_measurement.power_kw} kW")
+
+        if anomalies:
+            print(f"WARNING: {len(anomalies)} anomaly/ies detected!")
+            print(f"Alerts saved successfully for Asset {asset_id}.")
+
+            for anomaly in anomalies:
+                print(f"Sensor: {anomaly['sensor']}")
+                print(f"Value: {anomaly['value']}")
+                print(f"Threshold: {anomaly['threshold']}")
+                print(f"Message: {anomaly['message']}")
+        else:
+            print("No anomalies detected.")
+
         print("-" * 40)
 
     except Exception as error:
         db.rollback()
-        print(f"Error saving measurement: {error}")
+        print(f"Error processing measurement: {error}")
 
     finally:
         db.close()
@@ -75,9 +111,9 @@ client.on_message = on_message
 # Connect to Mosquitto
 client.connect("localhost", 1883, 60)
 
-# Subscribe to telemetry topic
-client.subscribe("smartmaintain/assets/1/telemetry")
+# Subscribe to telemetry from ALL assets
+client.subscribe("smartmaintain/assets/+/telemetry")
 
-print("Waiting for messages...")
+print("Waiting for messages from all assets...")
 
 client.loop_forever()

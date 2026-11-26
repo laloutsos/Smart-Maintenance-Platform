@@ -32,7 +32,7 @@ try:
 
             # Generate sensor measurements
             measurement = {
-                "temperature_c": round(random.uniform(50, 80), 1),
+                "temperature_c": round(random.uniform(50, 120), 1),
                 "vibration_mm_s": round(random.uniform(0.5, 5.0), 2),
                 "power_kw": round(random.uniform(2.0, 8.0), 2),
                 "measured_at": datetime.now(timezone.utc).isoformat()
