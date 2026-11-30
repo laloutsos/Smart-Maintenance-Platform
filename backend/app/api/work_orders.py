@@ -52,6 +52,21 @@ def create_work_order(
                 detail="Alert does not belong to this asset"
             )
 
+        # Check if a work order already exists for this alert
+        existing_work_order = (
+            db.query(WorkOrder)
+            .filter(
+                WorkOrder.alert_id == work_order_data.alert_id
+            )
+            .first()
+        )
+
+        if existing_work_order is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="A work order already exists for this alert"
+            )
+
     new_work_order = WorkOrder(
         asset_id=work_order_data.asset_id,
         alert_id=work_order_data.alert_id,

@@ -12,6 +12,8 @@ from app.schemas.alert import (
 )
 
 
+
+
 router = APIRouter(
     prefix="/api/v1/alerts",
     tags=["Alerts"]

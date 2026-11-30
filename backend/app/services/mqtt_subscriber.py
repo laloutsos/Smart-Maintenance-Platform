@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from app.services.alert_service import process_anomaly
 
 import paho.mqtt.client as mqtt
 
@@ -52,31 +53,24 @@ def on_message(client, userdata, message):
         db.add(new_measurement)
         db.flush()
 
-        # Check measurement for anomalies
         anomalies = detect_anomalies(measurement)
 
-        # Save detected anomalies as alerts
         for anomaly in anomalies:
-            new_alert = Alert(
-                asset_id=asset_id,
-                sensor=anomaly["sensor"],
-                value=anomaly["value"],
-                threshold=anomaly["threshold"],
-                message=anomaly["message"],
-                severity=anomaly.get("severity", "warning"),
-                status="open"
-            )
 
-            db.add(new_alert)
-
-            # Generate database ID for the new alert
-            db.flush()
-
-            # Automatically create a work order if necessary
-            work_order = create_work_order_from_alert(
+            alert, work_order, is_new = process_anomaly(
                 db,
-                new_alert
+                asset_id,
+                anomaly
             )
+
+            if is_new:
+                print(f"New Alert created: {alert.id}")
+
+            else:
+                print(f"Existing Alert updated: {alert.id}")
+                print(f"Occurrences: {alert.occurrence_count}")
+
+            print(f"Severity: {alert.severity}")
 
             if work_order is not None:
                 print(

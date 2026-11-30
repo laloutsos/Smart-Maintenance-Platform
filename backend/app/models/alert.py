@@ -5,10 +5,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
-    func
+    func,
+    text
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +19,15 @@ from app.database import Base
 
 class Alert(Base):
     __tablename__ = "alerts"
+
+    __table_args__ = (
+        Index(
+            "ix_alerts_asset_sensor_status",
+            "asset_id",
+            "sensor",
+            "status"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(
         Integer,
@@ -64,5 +75,18 @@ class Alert(Base):
     detected_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+        nullable=False
+    )
+
+    last_seen_at: Mapped[datetime] = mapped_column(
+    DateTime(timezone=True),
+    server_default=func.now(),
+    nullable=False
+    )
+
+    occurrence_count: Mapped[int] = mapped_column(
+        Integer,
+        default=1,
+        server_default=text("1"),
         nullable=False
     )

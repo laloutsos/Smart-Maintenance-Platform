@@ -7,6 +7,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,6 +26,10 @@ class WorkOrder(Base):
         CheckConstraint(
             "status IN ('open', 'in_progress', 'completed', 'cancelled')",
             name="ck_work_orders_status"
+        ),
+        UniqueConstraint(
+            "alert_id",
+            name="uq_work_orders_alert_id"
         ),
     )
 

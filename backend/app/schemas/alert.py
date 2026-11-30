@@ -12,6 +12,8 @@ class AlertResponse(BaseModel):
     severity: str
     status: str
     detected_at: datetime
+    last_seen_at: datetime
+    occurrence_count: int
 
     model_config = ConfigDict(from_attributes=True)
 

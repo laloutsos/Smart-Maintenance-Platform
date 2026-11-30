@@ -1,40 +1,63 @@
-
-# Thresholds for sensor measurements
-
-MAX_TEMPERATURE = 80.0
-MAX_VIBRATION = 5.0
-MAX_POWER = 8.0
+SENSOR_THRESHOLDS = {
+    "temperature": {
+        "measurement_key": "temperature_c",
+        "warning": 80.0,
+        "high": 90.0,
+        "critical": 95.0
+    },
+    "vibration": {
+        "measurement_key": "vibration_mm_s",
+        "warning": 5.0,
+        "high": 6.0,
+        "critical": 7.0
+    },
+    "power": {
+        "measurement_key": "power_kw",
+        "warning": 8.0,
+        "high": 9.0,
+        "critical": 10.0
+    }
+}
 
 
 def detect_anomalies(measurement):
 
     anomalies = []
 
-    # Check temperature
-    if measurement["temperature_c"] > MAX_TEMPERATURE:
-        anomalies.append({
-            "sensor": "temperature",
-            "value": measurement["temperature_c"],
-            "threshold": MAX_TEMPERATURE,
-            "message": "High temperature detected"
-        })
+    for sensor, rules in SENSOR_THRESHOLDS.items():
 
-    # Check vibration
-    if measurement["vibration_mm_s"] > MAX_VIBRATION:
-        anomalies.append({
-            "sensor": "vibration",
-            "value": measurement["vibration_mm_s"],
-            "threshold": MAX_VIBRATION,
-            "message": "High vibration detected"
-        })
+        value = measurement[rules["measurement_key"]]
 
-    # Check power consumption
-    if measurement["power_kw"] > MAX_POWER:
+        severity = None
+        threshold = None
+
+        if value > rules["critical"]:
+            severity = "critical"
+            threshold = rules["critical"]
+
+        elif value > rules["high"]:
+            severity = "high"
+            threshold = rules["high"]
+
+        elif value > rules["warning"]:
+            severity = "warning"
+            threshold = rules["warning"]
+
+        if severity is None:
+            continue
+
+        message = {
+            "warning": f"High {sensor} detected",
+            "high": f"Very high {sensor} detected",
+            "critical": f"Critical {sensor} detected"
+        }
+
         anomalies.append({
-            "sensor": "power",
-            "value": measurement["power_kw"],
-            "threshold": MAX_POWER,
-            "message": "High power consumption detected"
+            "sensor": sensor,
+            "value": value,
+            "threshold": threshold,
+            "severity": severity,
+            "message": message[severity]
         })
 
     return anomalies
