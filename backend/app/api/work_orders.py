@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -76,7 +77,16 @@ def create_work_order(
     )
 
     db.add(new_work_order)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "uq_work_orders_alert_id":
+            raise HTTPException(
+                status_code=409,
+                detail="A work order already exists for this alert",
+            ) from error
+        raise
     db.refresh(new_work_order)
 
     return new_work_order
@@ -90,6 +100,7 @@ def get_work_orders(
     asset_id: int | None = Query(None, ge=1),
     priority: str | None = None,
     work_order_status: str | None = Query(None, alias="status"),
+    alert_id: list[int] | None = Query(None),
     db: Session = Depends(get_db)
 ):
     query = db.query(WorkOrder)
@@ -97,6 +108,9 @@ def get_work_orders(
     # Filter by asset
     if asset_id is not None:
         query = query.filter(WorkOrder.asset_id == asset_id)
+
+    if alert_id is not None:
+        query = query.filter(WorkOrder.alert_id.in_(alert_id))
 
     # Filter by priority
     if priority is not None:
@@ -157,6 +171,10 @@ def update_work_order(
             status_code=404,
             detail="Work order not found"
         )
+
+    for field in ("diagnosis", "intervention"):
+        if field in work_order_data.model_fields_set:
+            setattr(work_order, field, getattr(work_order_data, field))
 
     new_status = work_order_data.status
 

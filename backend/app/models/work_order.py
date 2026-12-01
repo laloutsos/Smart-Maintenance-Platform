@@ -77,6 +77,9 @@ class WorkOrder(Base):
         nullable=False
     )
 
+    diagnosis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    intervention: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True

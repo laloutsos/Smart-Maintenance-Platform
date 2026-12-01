@@ -1,15 +1,22 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.database import get_db
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
+from app.models.work_order import WorkOrder
 from app.schemas.asset import (
     AssetCreate,
     AssetListResponse,
     AssetResponse,
 )
+from app.schemas.maintenance_history import MaintenanceHistoryEntry, MaintenanceHistoryResponse
+
+
+MEASUREMENT_WINDOW_HOURS = 24
 
 router = APIRouter(
     prefix="/api/v1/assets",
@@ -121,6 +128,84 @@ def get_asset(
         )
 
     return asset
+
+
+def measurement_within_window(
+    measurement: SensorMeasurement | None, completed_at: datetime
+) -> SensorMeasurement | None:
+    if measurement is None:
+        return None
+
+    measured_at = measurement.measured_at
+    if completed_at.tzinfo is not None:
+        completed_at = completed_at.astimezone(timezone.utc)
+        measured_at = measured_at.astimezone(timezone.utc)
+    if abs(measured_at - completed_at) <= timedelta(hours=MEASUREMENT_WINDOW_HOURS):
+        return measurement
+    return None
+
+
+@router.get("/{asset_id}/maintenance-history/", response_model=MaintenanceHistoryResponse)
+def get_maintenance_history(
+    asset_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    if db.get(Asset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    completed_orders = db.query(WorkOrder).select_from(WorkOrder).filter(
+        WorkOrder.asset_id == asset_id,
+        WorkOrder.status == "completed",
+        WorkOrder.completed_at.is_not(None),
+    )
+    total = completed_orders.count()
+
+    # Find the adjacent readings for each order using the asset/time index.
+    readings = (
+        select(SensorMeasurement.id)
+        .where(SensorMeasurement.asset_id == WorkOrder.asset_id)
+        .correlate(WorkOrder)
+        .limit(1)
+    )
+    before_id = (
+        readings.where(SensorMeasurement.measured_at <= WorkOrder.completed_at)
+        .order_by(SensorMeasurement.measured_at.desc(), SensorMeasurement.id.desc())
+        .scalar_subquery()
+    )
+    after_id = (
+        readings.where(SensorMeasurement.measured_at > WorkOrder.completed_at)
+        .order_by(SensorMeasurement.measured_at, SensorMeasurement.id)
+        .scalar_subquery()
+    )
+    before = aliased(SensorMeasurement)
+    after = aliased(SensorMeasurement)
+    rows = (
+        completed_orders.add_columns(before, after)
+        .outerjoin(before, before.id == before_id)
+        .outerjoin(after, after.id == after_id)
+        .order_by(WorkOrder.completed_at.desc(), WorkOrder.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return MaintenanceHistoryResponse(
+        items=[
+            MaintenanceHistoryEntry(
+                work_order=order,
+                measurement_before=measurement_within_window(previous, order.completed_at),
+                measurement_after=measurement_within_window(following, order.completed_at),
+            )
+            for order, previous, following in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size,
+        measurement_window_hours=MEASUREMENT_WINDOW_HOURS,
+    )
 
 
 # UPDATE

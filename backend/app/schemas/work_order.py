@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class WorkOrderCreate(BaseModel):
@@ -27,6 +27,8 @@ class WorkOrderResponse(BaseModel):
 
     created_at: datetime
     completed_at: datetime | None
+    diagnosis: str | None = None
+    intervention: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,3 +47,10 @@ class WorkOrderUpdate(BaseModel):
         "completed",
         "cancelled"
     ]
+    diagnosis: str | None = Field(default=None, max_length=4000)
+    intervention: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("diagnosis", "intervention")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if value is not None else None
