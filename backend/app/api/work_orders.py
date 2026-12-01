@@ -164,7 +164,7 @@ def update_work_order(
     work_order_data: WorkOrderUpdate,
     db: Session = Depends(get_db)
 ):
-    work_order = db.get(WorkOrder, work_order_id)
+    work_order = db.get(WorkOrder, work_order_id, with_for_update=True)
 
     if work_order is None:
         raise HTTPException(
@@ -172,22 +172,40 @@ def update_work_order(
             detail="Work order not found"
         )
 
+    fields = work_order_data.model_fields_set
+    now = datetime.now(timezone.utc)
+    completed_at = (
+        (work_order.completed_at or now) if work_order_data.status == "completed" else None
+    )
+    outcome = work_order_data.outcome if "outcome" in fields else work_order.outcome
+    failure_occurred_at = work_order.failure_occurred_at
+    if "failure_occurred_at" in fields:
+        failure_occurred_at = work_order_data.failure_occurred_at
+        if failure_occurred_at is not None:
+            if outcome != "confirmed_failure":
+                raise HTTPException(
+                    status_code=422,
+                    detail="A failure time requires a confirmed failure.",
+                )
+            latest = completed_at or now
+            if latest.tzinfo is None:
+                latest = latest.replace(tzinfo=timezone.utc)
+            if failure_occurred_at > min(latest, now):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Failure time must be on or before completion and cannot be in the future.",
+                )
+    elif outcome != "confirmed_failure":
+        failure_occurred_at = None
+
     for field in ("diagnosis", "intervention"):
-        if field in work_order_data.model_fields_set:
+        if field in fields:
             setattr(work_order, field, getattr(work_order_data, field))
 
-    new_status = work_order_data.status
-
-    # Update status
-    work_order.status = new_status
-
-    # Record completion time
-    if new_status == "completed":
-        if work_order.completed_at is None:
-            work_order.completed_at = datetime.now(timezone.utc)
-
-    else:
-        work_order.completed_at = None
+    work_order.status = work_order_data.status
+    work_order.completed_at = completed_at
+    work_order.outcome = outcome
+    work_order.failure_occurred_at = failure_occurred_at
 
     db.commit()
     db.refresh(work_order)

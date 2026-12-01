@@ -16,15 +16,28 @@ export default function App() {
   const [telemetryAsset, setTelemetryAsset] = useState<Asset>();
   const [workOrdersRevision, setWorkOrdersRevision] = useState(0);
   const [alertsRevision, setAlertsRevision] = useState(0);
-  const { assets, alerts, workOrders, assetTotal, loading, error } = useDashboardData(
+  const [assetsRevision, setAssetsRevision] = useState(0);
+  const { assets, alerts, workOrders, assetTotal, loading, error, removeAsset } = useDashboardData(
     section === "overview",
     workOrdersRevision,
     alertsRevision,
+    assetsRevision,
   );
   const hasOwnData = section === "alerts" || section === "work-orders";
 
   function onOrderSaved() {
     setWorkOrdersRevision((value) => value + 1);
+  }
+
+  function onAssetSaved(asset: Asset) {
+    setTelemetryAsset((selected) => selected?.id === asset.id ? asset : selected);
+    setAssetsRevision((value) => value + 1);
+  }
+
+  function onAssetDeleted(id: number) {
+    removeAsset(id);
+    setTelemetryAsset((selected) => selected?.id === id ? undefined : selected);
+    setAssetsRevision((value) => value + 1);
   }
 
   const pages = {
@@ -36,6 +49,9 @@ export default function App() {
         loading={loading}
         onOrderSaved={onOrderSaved}
         onViewTelemetry={setTelemetryAsset}
+        revision={assetsRevision}
+        onAssetSaved={onAssetSaved}
+        onAssetDeleted={onAssetDeleted}
       />
     ),
     alerts: (

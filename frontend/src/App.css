@@ -802,11 +802,82 @@ dialog.details-dialog[open] {
   margin-top: 4px;
 }
 
-.work-order-form {
+.asset-list-actions,
+.asset-header-actions,
+.asset-created {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.asset-list-actions,
+.asset-header-actions {
+  justify-content: flex-end;
+}
+
+.asset-header-actions {
+  flex: 0 0 auto;
+}
+
+.asset-details .details-dialog-header > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.asset-created,
+.asset-save-status {
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: #e7f7ef;
+  color: #236449;
+  overflow-wrap: anywhere;
+}
+
+.asset-delete-trigger {
+  margin-top: 16px;
+  color: #a32929;
+  border-color: #ebc8c8;
+}
+
+.asset-delete-confirmation {
+  overflow-wrap: anywhere;
+}
+
+.asset-delete-confirmation [role="alert"] {
+  margin-top: 8px;
+  color: #a32929;
+}
+
+.asset-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.button-danger {
+  border-color: #a32929;
+  background: #a32929;
+  color: white;
+}
+
+.button-danger:not(:disabled):hover {
+  background: #872323;
+}
+
+.asset-detail-tabs[hidden] {
+  display: none;
+}
+
+.work-order-form,
+.asset-form {
   margin-top: 8px;
 }
 
-.work-order-form fieldset {
+.work-order-form fieldset,
+.asset-form fieldset {
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -815,13 +886,15 @@ dialog.details-dialog[open] {
   border: 0;
 }
 
-.work-order-form label {
+.work-order-form label,
+.asset-form label {
   display: grid;
   gap: 4px;
   font-weight: 600;
 }
 
-.work-order-form :is(input, textarea, select) {
+.work-order-form :is(input, textarea, select),
+.asset-form input {
   width: 100%;
   min-height: 40px;
   padding: 8px;
@@ -837,11 +910,13 @@ dialog.details-dialog[open] {
   resize: vertical;
 }
 
-.work-order-form button {
+.work-order-form button,
+.asset-form button {
   justify-self: start;
 }
 
-.work-order-form [role="alert"] {
+.work-order-form [role="alert"],
+.asset-form [role="alert"] {
   color: #a32929;
 }
 
@@ -1243,6 +1318,11 @@ dialog.details-dialog[open] {
 
   .asset-detail-tabs {
     padding: 0 10px;
+  }
+
+  .asset-header-actions {
+    flex-direction: column-reverse;
+    align-items: flex-end;
   }
 
   .readings-table table {

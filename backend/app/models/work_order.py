@@ -27,6 +27,14 @@ class WorkOrder(Base):
             "status IN ('open', 'in_progress', 'completed', 'cancelled')",
             name="ck_work_orders_status"
         ),
+        CheckConstraint(
+            "outcome IN ('confirmed_failure', 'preventive_maintenance', 'no_fault_found')",
+            name="ck_work_orders_outcome"
+        ),
+        CheckConstraint(
+            "failure_occurred_at IS NULL OR (outcome IS NOT NULL AND outcome = 'confirmed_failure')",
+            name="ck_work_orders_failure_time_outcome"
+        ),
         UniqueConstraint(
             "alert_id",
             name="uq_work_orders_alert_id"
@@ -79,6 +87,9 @@ class WorkOrder(Base):
 
     diagnosis: Mapped[str | None] = mapped_column(Text, nullable=True)
     intervention: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    outcome: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    failure_occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

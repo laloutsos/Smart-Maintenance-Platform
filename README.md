@@ -7,18 +7,20 @@ SmartMaintain is a maintenance application for monitored equipment. It connects 
 | Page | What you can do |
 | --- | --- |
 | Overview | Review equipment, active alerts, and open work orders at a glance. |
-| Assets | Search by name or location. Open a machine to inspect recent readings, related alerts, and completed maintenance. |
+| Assets | Register equipment, search by name or location, and open a machine to review its readings, alerts, and maintenance history. |
 | Alerts | Browse and filter alerts by status. Inspect the triggering reading and threshold, mark an alert open, in progress, or resolved, and create or edit its linked work order. |
-| Work Orders | Browse and open maintenance tasks. Update status, record the technician's diagnosis and work performed, and complete the order. |
+| Work Orders | Browse and open maintenance tasks. Update status, record the technician's diagnosis and work performed, and complete the order with an optional outcome. |
 | Analytics | Select a machine to plot up to 30 stored temperature readings and view the most recent temperature, vibration, and power values. Refresh to fetch new readings. |
 
 ## Maintenance workflow
 
+Use **Add asset** to register a machine with a name, equipment type, and location. Open the machine and select **Edit asset** to update its details. **Delete asset** requires confirmation and is available for machines without linked measurements, alerts, or work orders.
+
 The MQTT subscriber stores timestamped readings, groups repeated threshold violations into active alerts, and creates work orders for high or critical alerts. A technician can review an alert, update its status, and complete the associated work order. Each record has its own status.
 
-The asset history lists completed work orders by completion time and shows the technician's notes alongside the nearest reading at or before completion and the first one after it, within 24 hours on each side.
+When recording an intervention, choose **Confirmed failure**, **Preventive maintenance**, or **No fault found**. A confirmed failure can include its date and time, if known. The asset history lists completed work orders by completion time and shows the outcome and technician's notes alongside the nearest reading at or before completion and the first one after it, within 24 hours on each side.
 
-Equipment can be registered through the REST API. Anomaly detection uses fixed thresholds. Machine-learning predictions are planned for a later stage.
+Anomaly detection uses fixed thresholds. Machine-learning predictions are planned for a later stage.
 
 ## Architecture
 
@@ -44,7 +46,7 @@ cd backend
 ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-Open a second terminal at the project root.
+For an existing installation, run the Alembic upgrade before starting the updated backend. Open a second terminal at the project root for the frontend.
 
 ```powershell
 cd frontend
@@ -52,7 +54,7 @@ npm.cmd ci
 npm.cmd run dev -- --port 5173 --strictPort
 ```
 
-Open the [dashboard](http://localhost:5173) or [interactive API documentation](http://127.0.0.1:8000/docs). On a fresh database, register equipment with `POST /api/v1/assets/`. The frontend defaults to the local API at `http://127.0.0.1:8000`. Set `VITE_API_URL` in a local `frontend/.env` if you need a different API address.
+Open the [dashboard](http://localhost:5173) or [interactive API documentation](http://127.0.0.1:8000/docs). On a fresh database, open Assets and select **Add asset** to register your first machine. The frontend defaults to the local API at `http://127.0.0.1:8000`. Set `VITE_API_URL` in a local `frontend/.env` if you need a different API address.
 
 ### Optional telemetry simulator
 

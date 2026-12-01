@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { X } from "lucide-react";
-import { getAlerts, getRecentMeasurements, getWorkOrders } from "../services/api";
+import { Pencil, Trash2, X } from "lucide-react";
+import { ApiError, deleteAsset, getAlerts, getRecentMeasurements, getWorkOrders } from "../services/api";
 import type { Alert, Asset, PaginatedResponse, SensorMeasurement, WorkOrder } from "../services/api";
 import { AlertWorkOrder } from "./AlertWorkOrder";
+import { AssetForm } from "./AssetForm";
 import { MaintenanceHistory } from "./MaintenanceHistory";
 import { formatDateTime, formatStatus, getAssetStatusClass, getPriorityClass } from "./display";
 
@@ -19,14 +20,23 @@ type AssetHistory = {
   workOrders: PromiseSettledResult<WorkOrder[]>;
 };
 
-export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }: {
+export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry, onAssetSaved, onAssetDeleted }: {
   asset: Asset;
   onDismiss: () => void;
   onOrderSaved: (order: WorkOrder, created: boolean) => void;
   onViewTelemetry: (asset: Asset) => void;
+  onAssetSaved: (asset: Asset) => void;
+  onAssetDeleted: (asset: Asset) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
+  const deletePrompt = useRef<HTMLDivElement>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [assetSaved, setAssetSaved] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [history, setHistory] = useState<AssetHistory>();
   const [attempt, setAttempt] = useState(0);
@@ -58,6 +68,48 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
   function dismiss() {
     dialogRef.current?.close();
     onDismiss();
+  }
+
+  function toggleEdit() {
+    setEditing(!editing);
+    setConfirmingDelete(false);
+    setDeleteError("");
+    setAssetSaved(false);
+    bodyRef.current?.scrollTo(0, 0);
+  }
+
+  function saveAsset(updated: Asset) {
+    onAssetSaved(updated);
+    setEditing(false);
+    setAssetSaved(true);
+    editButton.current?.focus();
+  }
+
+  useEffect(() => {
+    if (confirmingDelete) {
+      deletePrompt.current?.querySelector("button")?.focus();
+    }
+  }, [confirmingDelete]);
+
+  async function confirmDelete() {
+    if (deleting) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteAsset(asset.id);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        setDeleteError(error instanceof Error ? error.message : "Could not delete the asset.");
+        return;
+      }
+    } finally {
+      setDeleting(false);
+    }
+
+    dialogRef.current?.close();
+    onAssetDeleted(asset);
   }
 
   function retry() {
@@ -126,7 +178,9 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
       aria-labelledby="asset-details-title"
       onCancel={(event) => {
         event.preventDefault();
-        dismiss();
+        if (!deleting) {
+          dismiss();
+        }
       }}
     >
       <div className="panel-header details-dialog-header">
@@ -137,13 +191,19 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
             {formatStatus(asset.status)}
           </span>
         </div>
-        <button type="button" className="button" onClick={dismiss}>
-          <X size={16} aria-hidden="true" />
-          Close
-        </button>
+        <div className="asset-header-actions">
+          <button type="button" ref={editButton} className="button" onClick={toggleEdit} disabled={deleting}>
+            <Pencil size={15} aria-hidden="true" />
+            {editing ? "Cancel edit" : "Edit asset"}
+          </button>
+          <button type="button" className="button" onClick={dismiss} disabled={deleting}>
+            <X size={16} aria-hidden="true" />
+            Close
+          </button>
+        </div>
       </div>
 
-      <div className="asset-detail-tabs" role="tablist" aria-label="Asset details" onKeyDown={navigateTabs}>
+      <div className="asset-detail-tabs" hidden={editing} role="tablist" aria-label="Asset details" onKeyDown={navigateTabs}>
         {detailTabs.map(({ id, label }, index) => (
           <button
             key={id}
@@ -161,7 +221,35 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
       </div>
 
       <div className="details-dialog-body" ref={bodyRef}>
-        <section role="tabpanel" id="detail-panel-readings" aria-labelledby="detail-tab-readings" tabIndex={0} hidden={activeTab !== 0}>
+        {assetSaved && <p className="asset-save-status" role="status">Asset updated.</p>}
+        {editing && (confirmingDelete ? (
+          <div className="asset-delete-confirmation" ref={deletePrompt}>
+            <h4>Delete {asset.name}?</h4>
+            <p>This permanently removes the asset. Assets with measurements, alerts, or work orders are kept for their history.</p>
+            <div className="asset-delete-actions">
+              <button type="button" className="button" disabled={deleting} onClick={() => {
+                setConfirmingDelete(false);
+                setDeleteError("");
+                editButton.current?.focus();
+              }}>
+                Cancel
+              </button>
+              <button type="button" className="button button-danger" disabled={deleting} onClick={confirmDelete}>
+                {deleting ? "Deleting..." : "Delete asset"}
+              </button>
+            </div>
+            {deleteError && <p role="alert">{deleteError}</p>}
+          </div>
+        ) : (
+          <>
+            <AssetForm asset={asset} onSaved={saveAsset} />
+            <button type="button" className="button asset-delete-trigger" onClick={() => setConfirmingDelete(true)}>
+              <Trash2 size={16} aria-hidden="true" />
+              Delete asset
+            </button>
+          </>
+        ))}
+        <section role="tabpanel" id="detail-panel-readings" aria-labelledby="detail-tab-readings" tabIndex={0} hidden={editing || activeTab !== 0}>
           <div className="telemetry-readings-heading">
             <h4>Recent measurements</h4>
             <a className="button" href="#analytics" onClick={() => {
@@ -206,7 +294,7 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
           )}
         </section>
 
-        <section role="tabpanel" id="detail-panel-alerts" aria-labelledby="detail-tab-alerts" tabIndex={0} hidden={activeTab !== 1}>
+        <section role="tabpanel" id="detail-panel-alerts" aria-labelledby="detail-tab-alerts" tabIndex={0} hidden={editing || activeTab !== 1}>
           <h4>Recent alerts</h4>
           {!history && <p role="status">Loading alerts and work orders...</p>}
           {(alerts?.status === "rejected" || workOrders?.status === "rejected") && (
@@ -239,7 +327,7 @@ export function AssetDetails({ asset, onDismiss, onOrderSaved, onViewTelemetry }
             ) : <p>No alerts recorded.</p>
           )}
         </section>
-        <div role="tabpanel" id="detail-panel-history" aria-labelledby="detail-tab-history" tabIndex={0} hidden={activeTab !== 2}>
+        <div role="tabpanel" id="detail-panel-history" aria-labelledby="detail-tab-history" tabIndex={0} hidden={editing || activeTab !== 2}>
           <MaintenanceHistory assetId={asset.id} revision={maintenanceRevision} />
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getMaintenanceHistory } from "../services/api";
+import { getMaintenanceHistory, workOrderOutcomes } from "../services/api";
 import type { MaintenanceHistoryResponse, SensorMeasurement } from "../services/api";
 import { formatDateTime } from "./display";
 
@@ -92,6 +92,16 @@ export function MaintenanceHistory({ assetId, revision }: { assetId: number; rev
                     <span>Completed <time dateTime={order.completed_at}>{formatDateTime(order.completed_at)}</time></span>
                   </summary>
                   <dl className="maintenance-notes">
+                    <dt>Outcome</dt>
+                    <dd>{order.outcome ? workOrderOutcomes[order.outcome] : "Not recorded"}</dd>
+                    {order.outcome === "confirmed_failure" && (
+                      <>
+                        <dt>Failure time</dt>
+                        <dd>{order.failure_occurred_at ? (
+                          <time dateTime={order.failure_occurred_at}>{formatDateTime(order.failure_occurred_at)}</time>
+                        ) : "Not recorded"}</dd>
+                      </>
+                    )}
                     <dt>Diagnosis</dt>
                     <dd>{order.diagnosis ?? "Not recorded"}</dd>
                     <dt>Intervention</dt>

@@ -10,7 +10,7 @@ type SearchResponse = {
   | { data?: never; error: string }
 );
 
-export function useAssetSearch() {
+export function useAssetSearch(revision: number) {
   const [text, setText] = useState("");
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
@@ -29,7 +29,12 @@ export function useAssetSearch() {
       try {
         const data = await getAssets({ search: query, page, signal: controller.signal });
         if (!controller.signal.aborted) {
-          setResponse({ query, page, data });
+          const lastPage = Math.max(1, data.total_pages);
+          if (page > lastPage) {
+            setPage(lastPage);
+          } else {
+            setResponse({ query, page, data });
+          }
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -42,7 +47,7 @@ export function useAssetSearch() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, page, attempt]);
+  }, [query, page, attempt, revision]);
 
   function changeText(value: string) {
     setText(value);

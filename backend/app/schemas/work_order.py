@@ -1,7 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+
+
+WorkOrderOutcome = Literal["confirmed_failure", "preventive_maintenance", "no_fault_found"]
 
 
 class WorkOrderCreate(BaseModel):
@@ -29,6 +32,8 @@ class WorkOrderResponse(BaseModel):
     completed_at: datetime | None
     diagnosis: str | None = None
     intervention: str | None = None
+    outcome: WorkOrderOutcome | None = None
+    failure_occurred_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -49,6 +54,8 @@ class WorkOrderUpdate(BaseModel):
     ]
     diagnosis: str | None = Field(default=None, max_length=4000)
     intervention: str | None = Field(default=None, max_length=4000)
+    outcome: WorkOrderOutcome | None = None
+    failure_occurred_at: AwareDatetime | None = None
 
     @field_validator("diagnosis", "intervention")
     @classmethod

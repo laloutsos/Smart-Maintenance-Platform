@@ -2,9 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.database import get_db
+from app.models.alert import Alert
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
 from app.models.work_order import WorkOrder
@@ -245,7 +247,7 @@ def delete_asset(
     asset_id: int,
     db: Session = Depends(get_db)
 ):
-    asset = db.get(Asset, asset_id)
+    asset = db.get(Asset, asset_id, with_for_update=True)
 
     if asset is None:
         raise HTTPException(
@@ -253,19 +255,27 @@ def delete_asset(
             detail="Asset not found"
         )
 
-    has_measurements = (
-        db.query(SensorMeasurement.id)
-        .filter(SensorMeasurement.asset_id == asset_id)
-        .first()
-    )
-
-    if has_measurements:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete an asset with existing sensor measurements"
-        )
+    for model, records in (
+        (SensorMeasurement, "sensor measurements"),
+        (Alert, "alerts"),
+        (WorkOrder, "work orders"),
+    ):
+        if db.query(model.id).filter(model.asset_id == asset_id).first() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Cannot delete an asset with existing {records}",
+            )
 
     db.delete(asset)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        if getattr(error.orig, "sqlstate", None) == "23503":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot delete an asset with linked records",
+            ) from error
+        raise
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)

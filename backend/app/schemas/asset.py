@@ -1,11 +1,13 @@
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AssetCreate(BaseModel):
-    name: str
-    asset_type: str
-    location: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    asset_type: str = Field(min_length=1, max_length=50)
+    location: str = Field(min_length=1, max_length=100)
 
 
 class AssetResponse(BaseModel):

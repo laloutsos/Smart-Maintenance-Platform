@@ -1,8 +1,17 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, createWorkOrder, updateWorkOrder, workOrderPriorities, workOrderStatuses } from "../services/api";
-import type { Alert, WorkOrder } from "../services/api";
+import { ApiError, createWorkOrder, updateWorkOrder, workOrderOutcomes, workOrderPriorities, workOrderStatuses } from "../services/api";
+import type { Alert, WorkOrder, WorkOrderOutcome } from "../services/api";
 import { formatDateTime, formatStatus } from "./display";
+
+function localDateTime(date: Date): string {
+  const offset = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function savedFailureInput(value?: string | null): string {
+  return value ? localDateTime(new Date(value)) : "";
+}
 
 type WorkOrderFormProps = (
   | { order: WorkOrder; alert?: never }
@@ -16,6 +25,8 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [outcome, setOutcome] = useState<WorkOrderOutcome | "">(order?.outcome ?? "");
+  const [failureTime, setFailureTime] = useState(savedFailureInput(order?.failure_occurred_at));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,9 +46,21 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
       setError("Enter a title of at least three characters, a description and a priority.");
       return;
     }
+    const selectedOutcome = outcome || null;
+    const outcomeChanged = selectedOutcome !== (order?.outcome ?? null);
+    const effectiveFailureTime = outcome === "confirmed_failure" ? failureTime : "";
+    const failureTimeChanged = effectiveFailureTime !== savedFailureInput(order?.failure_occurred_at);
+
     if (order && (!status || (
       status === order.status && diagnosis === order.diagnosis && intervention === order.intervention
+      && !outcomeChanged && !failureTimeChanged
     ))) {
+      return;
+    }
+
+    const failureDate = failureTimeChanged && effectiveFailureTime ? new Date(effectiveFailureTime) : null;
+    if (failureDate && (Number.isNaN(failureDate.getTime()) || localDateTime(failureDate) !== effectiveFailureTime)) {
+      setError("Enter a valid local failure date and time.");
       return;
     }
 
@@ -50,7 +73,11 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
           status,
           diagnosis: diagnosis === order.diagnosis ? undefined : diagnosis,
           intervention: intervention === order.intervention ? undefined : intervention,
+          outcome: outcomeChanged ? selectedOutcome : undefined,
+          failure_occurred_at: failureTimeChanged ? failureDate?.toISOString() ?? null : undefined,
         });
+        setOutcome(updatedOrder.outcome ?? "");
+        setFailureTime(savedFailureInput(updatedOrder.failure_occurred_at));
         onSaved(updatedOrder, false);
       } else if (alert && priority) {
         const createdOrder = await createWorkOrder({
@@ -98,6 +125,30 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
                   ))}
                 </select>
               </label>
+              <label>
+                Maintenance outcome (optional)
+                <select
+                  name="outcome"
+                  value={outcome}
+                  onChange={(event) => setOutcome(event.target.value as WorkOrderOutcome | "")}
+                >
+                  <option value="">Not recorded</option>
+                  {Object.entries(workOrderOutcomes).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              {outcome === "confirmed_failure" && (
+                <label>
+                  Failure date and time (local, optional)
+                  <input
+                    type="datetime-local"
+                    name="failure_occurred_at"
+                    value={failureTime}
+                    onChange={(event) => setFailureTime(event.target.value)}
+                  />
+                </label>
+              )}
               <label>
                 Diagnosis (optional)
                 <textarea name="diagnosis" rows={3} maxLength={4000} defaultValue={order.diagnosis ?? ""} />

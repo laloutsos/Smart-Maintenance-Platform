@@ -1,21 +1,30 @@
 import { useRef, useState } from "react";
-import { ChevronRight, Search, X } from "lucide-react";
+import { ChevronRight, Plus, Search, X } from "lucide-react";
 import type { Asset, WorkOrder } from "../services/api";
 import { AssetDetails } from "./AssetDetails";
+import { AssetForm } from "./AssetForm";
+import { DetailsDialog } from "./DetailsDialog";
 import { formatStatus, getAssetStatusClass } from "./display";
 import { useAssetSearch } from "./useAssetSearch";
 
-export function AssetMonitoring({ assets, assetTotal, loading, onOrderSaved, onViewTelemetry }: {
+export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrderSaved, onViewTelemetry, onAssetSaved, onAssetDeleted }: {
   assets: Asset[];
   assetTotal: number;
   loading: boolean;
+  revision: number;
+  onAssetSaved: (asset: Asset) => void;
+  onAssetDeleted: (id: number) => void;
   onOrderSaved: (order: WorkOrder, created: boolean) => void;
   onViewTelemetry: (asset: Asset) => void;
 }) {
+  const [adding, setAdding] = useState(false);
+  const [deletedName, setDeletedName] = useState("");
+  const [addedAsset, setAddedAsset] = useState<Asset>();
+  const addButton = useRef<HTMLButtonElement>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const assetTrigger = useRef<HTMLButtonElement>(null);
-  const { text, changeText, query, page, setPage, current, totalPages, retry } = useAssetSearch();
+  const { text, changeText, query, page, setPage, current, totalPages, retry } = useAssetSearch(revision);
   const rows = query ? (current?.data?.items ?? []) : assets;
   const searching = Boolean(query && !current);
   const matchingCount = current?.data?.total;
@@ -25,6 +34,30 @@ export function AssetMonitoring({ assets, assetTotal, loading, onOrderSaved, onV
     changeText("");
   }
 
+  function onCreated(asset: Asset) {
+    setDeletedName("");
+    setAddedAsset(asset);
+    setAdding(false);
+    onAssetSaved(asset);
+  }
+
+  function onEdited(asset: Asset) {
+    setSelectedAsset((current) => current?.id === asset.id ? asset : current);
+    setAddedAsset((current) => current?.id === asset.id ? asset : current);
+    onAssetSaved(asset);
+  }
+
+  function onDeleted(asset: Asset) {
+    setSelectedAsset((current) => current?.id === asset.id ? null : current);
+    setAddedAsset((current) => current?.id === asset.id ? undefined : current);
+    setDeletedName(asset.name);
+    if (query) {
+      retry();
+    }
+    onAssetDeleted(asset.id);
+    searchInput.current?.focus();
+  }
+
   return (
     <section className="panel table-panel" aria-labelledby="assets-title">
       <div className="panel-header">
@@ -32,8 +65,38 @@ export function AssetMonitoring({ assets, assetTotal, loading, onOrderSaved, onV
           <h3 id="assets-title">Asset Monitoring</h3>
           <p>Choose a machine to see its readings and maintenance history.</p>
         </div>
-        <span className="view-all">{assetTotal} registered</span>
+        <div className="asset-list-actions">
+          <span className="view-all">{assetTotal} registered</span>
+          <button
+            ref={addButton}
+            type="button"
+            className="button button-primary"
+            aria-haspopup="dialog"
+            onClick={() => setAdding(true)}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Add asset
+          </button>
+        </div>
       </div>
+
+      {deletedName && <p className="asset-save-status" role="status">{deletedName} deleted.</p>}
+      {addedAsset && (
+        <div className="asset-created">
+          <p role="status">{addedAsset.name} added.</p>
+          <button
+            type="button"
+            className="button"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              assetTrigger.current = event.currentTarget;
+              setSelectedAsset(addedAsset);
+            }}
+          >
+            View asset
+          </button>
+        </div>
+      )}
 
       <div className="asset-search">
         <div className="search-box">
@@ -132,15 +195,29 @@ export function AssetMonitoring({ assets, assetTotal, loading, onOrderSaved, onV
           </button>
         </nav>
       )}
+      {adding && (
+        <DetailsDialog title="Add asset" onDismiss={() => {
+          setAdding(false);
+          addButton.current?.focus();
+        }}>
+          <AssetForm onSaved={onCreated} />
+        </DetailsDialog>
+      )}
       {selectedAsset && (
         <AssetDetails
           key={selectedAsset.id}
           asset={selectedAsset}
           onOrderSaved={onOrderSaved}
+          onAssetSaved={onEdited}
+          onAssetDeleted={onDeleted}
           onViewTelemetry={onViewTelemetry}
           onDismiss={() => {
             setSelectedAsset(null);
-            assetTrigger.current?.focus();
+            if (assetTrigger.current?.isConnected) {
+              assetTrigger.current.focus();
+            } else {
+              searchInput.current?.focus();
+            }
           }}
         />
       )}

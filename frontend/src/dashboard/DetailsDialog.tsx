@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 
 export function DetailsDialog({ title, subtitle, onDismiss, children }: {
   title: string;
-  subtitle: ReactNode;
+  subtitle?: ReactNode;
   onDismiss: () => void;
   children: ReactNode;
 }) {
@@ -35,7 +35,7 @@ export function DetailsDialog({ title, subtitle, onDismiss, children }: {
       <div className="panel-header details-dialog-header">
         <div>
           <h3 id={titleId}>{title}</h3>
-          <p>{subtitle}</p>
+          {subtitle && <p>{subtitle}</p>}
         </div>
         <button type="button" className="button" onClick={dismiss}>
           <X size={16} aria-hidden="true" />

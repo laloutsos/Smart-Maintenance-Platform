@@ -5,7 +5,9 @@ import type { Alert, Asset, PaginatedResponse, WorkOrder } from "../services/api
 type OverviewData = { alerts: Alert[]; workOrders: WorkOrder[] };
 type LoadResult<T> = { data: T; error?: never } | { data?: never; error: string };
 
-export function useDashboardData(includeOverview: boolean, workOrdersRevision: number, alertsRevision: number) {
+export function useDashboardData(
+  includeOverview: boolean, workOrdersRevision: number, alertsRevision: number, assetsRevision: number,
+) {
   const [inventory, setInventory] = useState<LoadResult<PaginatedResponse<Asset>>>();
   const [overview, setOverview] = useState<LoadResult<OverviewData>>();
 
@@ -28,7 +30,7 @@ export function useDashboardData(includeOverview: boolean, workOrdersRevision: n
 
     void loadAssets();
     return () => controller.abort();
-  }, []);
+  }, [assetsRevision]);
 
   useEffect(() => {
     if (!includeOverview) {
@@ -54,7 +56,18 @@ export function useDashboardData(includeOverview: boolean, workOrdersRevision: n
     return () => controller.abort();
   }, [includeOverview, workOrdersRevision, alertsRevision]);
 
+  function removeAsset(id: number) {
+    setInventory((previous) => previous?.data ? {
+      data: {
+        ...previous.data,
+        items: previous.data.items.filter((asset) => asset.id !== id),
+        total: Math.max(0, previous.data.total - 1),
+      },
+    } : previous);
+  }
+
   return {
+    removeAsset,
     assets: inventory?.data?.items ?? [],
     assetTotal: inventory?.data?.total ?? 0,
     alerts: overview?.data?.alerts ?? [],

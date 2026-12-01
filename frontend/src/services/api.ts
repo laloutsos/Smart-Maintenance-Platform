@@ -18,6 +18,8 @@ export interface SensorMeasurement {
     measured_at: string;
 }
 
+export type AssetInput = Pick<Asset, "name" | "asset_type" | "location">;
+
 export const alertStatuses = ["open", "in_progress", "resolved"] as const;
 export type AlertStatus = (typeof alertStatuses)[number];
 
@@ -38,6 +40,13 @@ export interface Alert {
 export const workOrderPriorities = ["low", "medium", "high", "critical"] as const;
 export const workOrderStatuses = ["open", "in_progress", "completed", "cancelled"] as const;
 
+export const workOrderOutcomes = {
+    confirmed_failure: "Confirmed failure",
+    preventive_maintenance: "Preventive maintenance",
+    no_fault_found: "No fault found",
+} as const;
+
+export type WorkOrderOutcome = keyof typeof workOrderOutcomes;
 export type WorkOrderPriority = (typeof workOrderPriorities)[number];
 export type WorkOrderStatus = (typeof workOrderStatuses)[number];
 
@@ -53,6 +62,8 @@ export interface WorkOrder {
     completed_at: string | null;
     diagnosis: string | null;
     intervention: string | null;
+    outcome: WorkOrderOutcome | null;
+    failure_occurred_at: string | null;
 }
 
 export interface PaginatedResponse<T> {
@@ -74,7 +85,7 @@ export class ApiError extends Error {
     }
 }
 
-async function apiRequest<T>(endpoint: string, options?: RequestInit): Promise<T> {
+async function apiResponse(endpoint: string, options?: RequestInit): Promise<Response> {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
 
     if (!response.ok) {
@@ -86,6 +97,11 @@ async function apiRequest<T>(endpoint: string, options?: RequestInit): Promise<T
         );
     }
 
+    return response;
+}
+
+async function apiRequest<T>(endpoint: string, options?: RequestInit): Promise<T> {
+    const response = await apiResponse(endpoint, options);
     return response.json() as Promise<T>;
 }
 
@@ -103,6 +119,26 @@ export function getAssets({ search = "", page = 1, signal }: {
     return apiRequest<PaginatedResponse<Asset>>(`/api/v1/assets/?${params}`, { signal });
 }
 
+
+function writeAsset(endpoint: string, method: "POST" | "PUT", data: AssetInput) {
+    return apiRequest<Asset>(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+    });
+}
+
+export function createAsset(data: AssetInput) {
+    return writeAsset("/api/v1/assets/", "POST", data);
+}
+
+export function updateAsset(id: number, data: AssetInput) {
+    return writeAsset(`/api/v1/assets/${id}`, "PUT", data);
+}
+
+export async function deleteAsset(id: number) {
+    await apiResponse(`/api/v1/assets/${id}`, { method: "DELETE" });
+}
 
 // Fetch alerts
 export function getAlerts({ assetId, status, page = 1, pageSize = 100, signal }: {
@@ -190,6 +226,8 @@ export function updateWorkOrder(id: number, changes: {
     status: WorkOrderStatus;
     diagnosis?: string | null;
     intervention?: string | null;
+    outcome?: WorkOrderOutcome | null;
+    failure_occurred_at?: string | null;
 }) {
     return apiRequest<WorkOrder>(`/api/v1/work-orders/${id}`, {
         method: "PATCH",
