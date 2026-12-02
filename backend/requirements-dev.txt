@@ -1,0 +1,4 @@
+-r requirements.txt
+httpx2
+pytest
+starlette>=1.2

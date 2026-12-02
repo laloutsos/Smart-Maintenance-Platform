@@ -2,16 +2,11 @@ import json
 from datetime import datetime
 from app.services.alert_service import process_anomaly
 
-import paho.mqtt.client as mqtt
 
 from app.database import SessionLocal
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
-from app.models.alert import Alert
 from app.services.anomaly_detector import detect_anomalies
-from app.services.work_order_service import (
-    create_work_order_from_alert
-)
 
 
 def on_message(client, userdata, message):
@@ -111,19 +106,16 @@ def on_message(client, userdata, message):
         db.close()
 
 
-# Create MQTT client
-client = mqtt.Client(
-    callback_api_version=mqtt.CallbackAPIVersion.VERSION2
-)
+def main():
+    import paho.mqtt.client as mqtt
 
-client.on_message = on_message
+    client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
+    client.on_message = on_message
+    client.connect("localhost", 1883, 60)
+    client.subscribe("smartmaintain/assets/+/telemetry")
+    print("Waiting for messages from all assets...")
+    client.loop_forever()
 
-# Connect to Mosquitto
-client.connect("localhost", 1883, 60)
 
-# Subscribe to telemetry from ALL assets
-client.subscribe("smartmaintain/assets/+/telemetry")
-
-print("Waiting for messages from all assets...")
-
-client.loop_forever()
+if __name__ == "__main__":
+    main()

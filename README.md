@@ -75,3 +75,29 @@ cd backend
 ```powershell
 .\.venv\Scripts\python.exe simulator/multi_asset_simulator.py
 ```
+
+## Backend tests
+
+From the project root, install the development dependencies and run the test suite.
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -X utf8 -m pip install -r requirements-dev.txt
+..\.venv\Scripts\python.exe -m pytest -q
+```
+
+The tests send HTTP requests to FastAPI using a fresh in-memory SQLite database per test. They cover equipment, measurements, MQTT message processing, alerts, work orders, and maintenance history.
+
+
+## Dashboard tests
+
+From the project root, install the backend test dependencies above. Then use a new terminal at the root.
+
+```powershell
+cd frontend
+npm.cmd ci
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
+```
+
+Playwright starts the dashboard on port 4173 and an isolated FastAPI server on port 8010. Each browser test starts with an empty SQLite database in memory. The suite covers navigation, equipment management, the alert-to-maintenance workflow, and Analytics.
