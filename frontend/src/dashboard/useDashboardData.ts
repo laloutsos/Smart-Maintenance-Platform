@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { getAlerts, getAssets, getWorkOrders } from "../services/api";
-import type { Alert, Asset, PaginatedResponse, WorkOrder } from "../services/api";
+import { getAssets, getDashboardSummary } from "../services/api";
+import type { Asset, DashboardSummary, PaginatedResponse } from "../services/api";
 
-type OverviewData = { alerts: Alert[]; workOrders: WorkOrder[] };
 type LoadResult<T> = { data: T; error?: never } | { data?: never; error: string };
 
 export function useDashboardData(
   includeOverview: boolean, workOrdersRevision: number, alertsRevision: number, assetsRevision: number,
 ) {
   const [inventory, setInventory] = useState<LoadResult<PaginatedResponse<Asset>>>();
-  const [overview, setOverview] = useState<LoadResult<OverviewData>>();
+  const [overview, setOverview] = useState<LoadResult<DashboardSummary>>();
 
   useEffect(() => {
+    if (includeOverview) {
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
 
@@ -30,7 +32,7 @@ export function useDashboardData(
 
     void loadAssets();
     return () => controller.abort();
-  }, [assetsRevision]);
+  }, [includeOverview, assetsRevision]);
 
   useEffect(() => {
     if (!includeOverview) {
@@ -41,9 +43,9 @@ export function useDashboardData(
 
     async function loadOverview() {
       try {
-        const [alerts, workOrders] = await Promise.all([getAlerts({ signal }), getWorkOrders({ signal })]);
+        const data = await getDashboardSummary(signal);
         if (!signal.aborted) {
-          setOverview({ data: { alerts: alerts.items, workOrders: workOrders.items } });
+          setOverview({ data });
         }
       } catch (error) {
         if (!signal.aborted) {
@@ -54,7 +56,7 @@ export function useDashboardData(
 
     void loadOverview();
     return () => controller.abort();
-  }, [includeOverview, workOrdersRevision, alertsRevision]);
+  }, [includeOverview, workOrdersRevision, alertsRevision, assetsRevision]);
 
   function removeAsset(id: number) {
     setInventory((previous) => previous?.data ? {
@@ -70,9 +72,8 @@ export function useDashboardData(
     removeAsset,
     assets: inventory?.data?.items ?? [],
     assetTotal: inventory?.data?.total ?? 0,
-    alerts: overview?.data?.alerts ?? [],
-    workOrders: overview?.data?.workOrders ?? [],
-    loading: !inventory || (includeOverview && !overview),
-    error: inventory?.error ?? (includeOverview ? overview?.error : undefined),
+    summary: overview?.data,
+    loading: includeOverview ? !overview : !inventory,
+    error: includeOverview ? overview?.error : inventory?.error,
   };
 }

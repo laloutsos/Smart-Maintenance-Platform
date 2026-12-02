@@ -1,11 +1,7 @@
 import type { Asset } from "../services/api";
 
-export function isOperationalAsset(status: string): boolean {
+function isOperationalAsset(status: string): boolean {
   return ["active", "online"].includes(status.toLowerCase());
-}
-
-export function isOpen(status: string): boolean {
-  return ["open", "in_progress"].includes(status.toLowerCase());
 }
 
 export function getAssetStatusClass(status: string): string {

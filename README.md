@@ -6,7 +6,7 @@ SmartMaintain is a maintenance application for monitored equipment. It connects 
 
 | Page | What you can do |
 | --- | --- |
-| Overview | Review equipment, active alerts, and open work orders at a glance. |
+| Overview | Review equipment, active alerts, and open work orders with totals calculated across the full database. |
 | Assets | Register equipment, search by name or location, and open a machine to review its readings, alerts, and maintenance history. |
 | Alerts | Browse and filter alerts by status. Inspect the triggering reading and threshold, mark an alert open, in progress, or resolved, and create or edit its linked work order. |
 | Work Orders | Browse and open maintenance tasks. Update status, record the technician's diagnosis and work performed, and complete the order with an optional outcome. |

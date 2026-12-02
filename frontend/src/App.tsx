@@ -17,7 +17,7 @@ export default function App() {
   const [workOrdersRevision, setWorkOrdersRevision] = useState(0);
   const [alertsRevision, setAlertsRevision] = useState(0);
   const [assetsRevision, setAssetsRevision] = useState(0);
-  const { assets, alerts, workOrders, assetTotal, loading, error, removeAsset } = useDashboardData(
+  const { assets, summary, assetTotal, loading, error, removeAsset } = useDashboardData(
     section === "overview",
     workOrdersRevision,
     alertsRevision,
@@ -41,7 +41,7 @@ export default function App() {
   }
 
   const pages = {
-    overview: <Overview assets={assets} assetTotal={assetTotal} alerts={alerts} workOrders={workOrders} />,
+    overview: <Overview summary={summary} />,
     assets: (
       <AssetMonitoring
         assets={assets}

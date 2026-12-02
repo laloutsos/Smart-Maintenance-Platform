@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Boxes, CheckCircle2, ClipboardList } from "lucide-react";
-import type { Alert, Asset, WorkOrder } from "../services/api";
-import { isOpen, isOperationalAsset } from "./display";
+import type { DashboardSummary } from "../services/api";
 
 function StatCard({ label, value, description, color, icon }: {
   label: string;
-  value: number;
+  value?: number;
   description: string;
   color: string;
   icon: ReactNode;
@@ -16,22 +15,13 @@ function StatCard({ label, value, description, color, icon }: {
         <span>{label}</span>
         <div className={`stat-icon ${color}`}>{icon}</div>
       </div>
-      <strong className="stat-value">{value}</strong>
+      <strong className="stat-value">{value ?? "\u2014"}</strong>
       <span className="stat-description">{description}</span>
     </div>
   );
 }
 
-export function Overview({ assets, assetTotal, alerts, workOrders }: {
-  assets: Asset[];
-  assetTotal: number;
-  alerts: Alert[];
-  workOrders: WorkOrder[];
-}) {
-  const operationalAssets = assets.filter((asset) => isOperationalAsset(asset.status)).length;
-  const activeAlerts = alerts.filter((alert) => isOpen(alert.status)).length;
-  const openWorkOrders = workOrders.filter((order) => isOpen(order.status)).length;
-
+export function Overview({ summary }: { summary?: DashboardSummary }) {
   return (
     <section aria-labelledby="overview-summary-title">
 
@@ -54,7 +44,7 @@ export function Overview({ assets, assetTotal, alerts, workOrders }: {
       <div className="stats-grid">
         <StatCard
           label="Total Assets"
-          value={assetTotal}
+          value={summary?.total_assets}
           description="Registered assets"
           color="blue"
           icon={<Boxes size={20} />}
@@ -62,7 +52,7 @@ export function Overview({ assets, assetTotal, alerts, workOrders }: {
 
         <StatCard
           label="Operational Assets"
-          value={operationalAssets}
+          value={summary?.operational_assets}
           description="Currently operational"
           color="green"
           icon={<CheckCircle2 size={20} />}
@@ -70,7 +60,7 @@ export function Overview({ assets, assetTotal, alerts, workOrders }: {
 
         <StatCard
           label="Active Alerts"
-          value={activeAlerts}
+          value={summary?.active_alerts}
           description="Require attention"
           color="orange"
           icon={<AlertTriangle size={20} />}
@@ -78,7 +68,7 @@ export function Overview({ assets, assetTotal, alerts, workOrders }: {
 
         <StatCard
           label="Open Work Orders"
-          value={openWorkOrders}
+          value={summary?.open_work_orders}
           description="Pending maintenance"
           color="purple"
           icon={<ClipboardList size={20} />}

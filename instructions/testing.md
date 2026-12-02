@@ -1,6 +1,6 @@
 # SmartMaintain testing guide
 
-SmartMaintain has 32 backend test cases and four browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
+SmartMaintain has 34 backend test cases and four browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
 
 ## Run the tests
 
@@ -56,6 +56,7 @@ In [`test_delete_asset_preserves_linked_measurement`](../backend/tests/test_asse
 
 | Test file | Cases | What is verified |
 | --- | ---: | --- |
+| [`test_dashboard.py`](../backend/tests/test_dashboard.py) | 2 | Overview counts start at zero and include matching records beyond the first page of each list. |
 | [`test_assets.py`](../backend/tests/test_assets.py) | 7 | An asset with no history can be deleted. Measurements, alerts, and work orders each prevent deletion and stay accessible. Search ignores case, combines filters, and returns the correct page. Editing preserves the asset ID and updates search results. Blank required fields are rejected. |
 | [`test_measurements.py`](../backend/tests/test_measurements.py) | 6 | The health endpoint responds. Readings are scoped to one asset, sorted newest first, and paginated. Negative vibration, negative power, and a non-finite temperature each return `422`. Reading from or posting to an unknown asset returns `404`. |
 | [`test_alerts.py`](../backend/tests/test_alerts.py) | 2 | An unsupported status returns `422` and preserves the existing status. Reading or updating an unknown alert returns `404`. |
@@ -96,10 +97,22 @@ The browser tests use one Playwright worker because they share a test server. A 
 
 1. **Navigation.** Open a direct link to Work Orders, check the selected menu item, and verify that the Assets view is absent. Switch to Alerts, then use browser Back and reload to confirm that the address restores the right view.
 2. **Equipment management.** Start with an empty inventory at a viewport width of 390 pixels. Add an asset, find it by location, edit its name and location, and verify that the old search stops matching. Cancel deletion once, then confirm it and check that the inventory becomes empty again.
-3. **Alert to maintenance history.** Send a warning reading through the test telemetry route. Open the alert, move it to in progress, and create its linked work order. Complete the order with a confirmed failure, a failure date, a diagnosis, and a record of the work performed. Open the asset's History tab and check the saved outcome, work performed, and corresponding reading. Try to delete the asset and check that the dashboard shows the history protection error.
+3. **Alert to maintenance history.** Send a warning reading through the test telemetry route. Open the alert, move it to in progress, and create its linked work order. Complete the order with a confirmed failure, a failure date, a diagnosis, and a record of the work performed. Check that the open work order count increases when the order is created and drops when it is completed. Open the asset's History tab and check the saved outcome, work performed, and corresponding reading. Try to delete the asset and check that the dashboard shows the history protection error.
 4. **Analytics.** Create two assets and give the first one two readings. Check the latest value and the reading count. Switch to an asset with an empty chart, save a new reading through the API, click Refresh, and check that the new value appears.
 
 The scenarios live in [`dashboard.spec.ts`](../frontend/tests/dashboard.spec.ts). Playwright finds controls by their labels or accessible roles, such as a button named **Save changes**. Its assertions wait for the expected state, which matters when a form saves or a search fetches results asynchronously.
+
+## Continuous integration
+
+The [CI workflow](../.github/workflows/ci.yml) runs on pushes and pull requests. The **Actions** tab shows three independent jobs on Ubuntu.
+
+| Job | What it runs |
+| --- | --- |
+| Backend tests | Installs the backend development requirements under Python 3.13 and runs pytest. |
+| Frontend build and lint | Installs the locked dependencies under Node.js 22, then runs the build and linter. |
+| Browser tests | Creates the Python virtual environment used by the test API, installs Chromium and its Linux dependencies, and runs Playwright. |
+
+The browser job uses the same isolated FastAPI server and SQLite setup as the local tests. If the job fails and Playwright produces results, download the **playwright-results** artifact from the workflow run. Traces and error details are retained for seven days.
 
 ## Reading a failure
 

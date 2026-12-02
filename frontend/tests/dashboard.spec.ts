@@ -84,7 +84,14 @@ test("an incoming alert can lead to completed maintenance and protected history"
   });
   expect(reading.status()).toBe(204);
 
-  await page.goto("/#alerts");
+  const summaryCount = (label: string) => page.locator(".stat-card").filter({ hasText: label }).locator(".stat-value");
+  await page.goto("/#overview");
+  await expect(summaryCount("Total Assets")).toHaveText("1");
+  await expect(summaryCount("Operational Assets")).toHaveText("1");
+  await expect(summaryCount("Active Alerts")).toHaveText("1");
+  await expect(summaryCount("Open Work Orders")).toHaveText("0");
+
+  await page.getByRole("link", { name: "Alerts", exact: true }).click();
   await page.getByLabel("Filter by alert status").selectOption("open");
   await page.getByRole("button", { name: /Open alert.*Service pump/ }).click();
   const dialog = page.getByRole("dialog");
@@ -99,6 +106,10 @@ test("an incoming alert can lead to completed maintenance and protected history"
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(page.getByText("No alerts match this status.")).toBeVisible();
 
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(summaryCount("Active Alerts")).toHaveText("1");
+  await expect(summaryCount("Open Work Orders")).toHaveText("1");
+
   await page.getByRole("link", { name: "Work Orders", exact: true }).click();
   await page.getByRole("button", { name: "Inspect pump belt" }).click();
   await dialog.getByRole("combobox", { name: "Status", exact: true }).selectOption("completed");
@@ -110,6 +121,9 @@ test("an incoming alert can lead to completed maintenance and protected history"
   await expect(dialog.getByText("Work order saved.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(page.getByText("completed", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(summaryCount("Open Work Orders")).toHaveText("0");
 
   await page.getByRole("link", { name: "Assets", exact: true }).click();
   await page.getByRole("button", { name: "Service pump", exact: true }).click();

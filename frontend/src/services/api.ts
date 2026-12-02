@@ -18,6 +18,13 @@ export interface SensorMeasurement {
     measured_at: string;
 }
 
+export interface DashboardSummary {
+    total_assets: number;
+    operational_assets: number;
+    active_alerts: number;
+    open_work_orders: number;
+}
+
 export type AssetInput = Pick<Asset, "name" | "asset_type" | "location">;
 
 export const alertStatuses = ["open", "in_progress", "resolved"] as const;
@@ -105,6 +112,10 @@ async function apiRequest<T>(endpoint: string, options?: RequestInit): Promise<T
     return response.json() as Promise<T>;
 }
 
+
+export function getDashboardSummary(signal?: AbortSignal) {
+    return apiRequest<DashboardSummary>("/api/v1/dashboard/summary", { signal });
+}
 
 // Fetch assets
 export function getAssets({ search = "", page = 1, signal }: {
