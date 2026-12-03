@@ -7,13 +7,10 @@ from app.models.alert import Alert
 from app.models.asset import Asset
 from app.models.work_order import WorkOrder
 from app.schemas.dashboard import DashboardSummary
+from app.services.status_groups import OPEN_STATUSES, OPERATIONAL_ASSET_STATUSES
 
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["Dashboard"])
-
-OPERATIONAL_ASSET_STATUSES = ("active", "online")
-OPEN_STATUSES = ("open", "in_progress")
-
 
 @router.get("/summary", response_model=DashboardSummary)
 def get_dashboard_summary(db: Session = Depends(get_db)):

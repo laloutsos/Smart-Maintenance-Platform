@@ -5,13 +5,18 @@ import { DetailsDialog } from "./DetailsDialog";
 import { formatDateTime } from "./display";
 import { WorkOrderForm } from "./WorkOrderForm";
 
-export function PredictionWarningReview({ assetId, event, onOrderSaved, onDismiss }: {
+type WarningDetails = Pick<NonNullable<TimelineEvent["prediction_warning"]>,
+  "id" | "score" | "threshold" | "forecast_until" | "model_version"
+>;
+
+export function PredictionWarningReview({ assetId, assetName, occurredAt, warning, onOrderSaved, onDismiss }: {
   assetId: number;
-  event: TimelineEvent & { prediction_warning: NonNullable<TimelineEvent["prediction_warning"]> };
+  assetName?: string;
+  occurredAt: string;
+  warning: WarningDetails;
   onOrderSaved: () => void;
   onDismiss: () => void;
 }) {
-  const warning = event.prediction_warning;
   const [result, setResult] = useState<{ order?: WorkOrder; failed?: boolean }>();
   const [attempt, setAttempt] = useState(0);
 
@@ -47,7 +52,11 @@ export function PredictionWarningReview({ assetId, event, onOrderSaved, onDismis
   }
 
   return (
-    <DetailsDialog title="Review ML warning" subtitle={formatDateTime(event.occurred_at)} onDismiss={onDismiss}>
+    <DetailsDialog
+      title="Review ML warning"
+      subtitle={<>{assetName && <>{assetName} &middot; </>}{formatDateTime(occurredAt)}</>}
+      onDismiss={onDismiss}
+    >
       <div className="prediction-details warning-details">
         <span>Model score {warning.score.toFixed(3)} &middot; Threshold {warning.threshold.toFixed(2)}</span>
         <span>Forecast through <time dateTime={warning.forecast_until}>{formatDateTime(warning.forecast_until)}</time></span>

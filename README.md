@@ -6,11 +6,14 @@ SmartMaintain is a maintenance application for monitored equipment. It connects 
 
 | Page | What you can do |
 | --- | --- |
-| Overview | Review equipment, active alerts, and open work orders with totals calculated across the full database. |
+| Overview | Review equipment, active alerts, and open work orders. Open a card to go directly to the matching list. |
 | Assets | Register equipment, search by name or location, and check telemetry status. Open a machine to review its readings, alerts, and maintenance history. |
 | Alerts | Browse and filter alerts by status. Inspect the triggering reading and threshold, mark an alert open, in progress, or resolved, and create or edit its linked work order. |
 | Work Orders | Browse and open maintenance tasks. Update status, record the technician's diagnosis and work performed, and complete the order with an optional outcome. |
 | Analytics | Select a machine to see its telemetry status, live temperature readings, latest sensor values, and ML failure forecast. Select an event to inspect readings around the time it occurred. |
+| ML Report | Review recorded model warnings, work order outcomes, and warning time for confirmed failures within the forecast. |
+
+The Overview cards link to all assets, operational assets, active alerts, and open or in-progress work orders. Status filters remain in the page URL and are restored on reload and browser Back. Asset lists are paginated.
 
 ## Maintenance workflow
 
@@ -113,6 +116,8 @@ The training features use readings through `window_end_at`. Each pump belongs to
 
 ### Offline failure prediction experiment
 
+The [model performance guide](instructions/ml_performance.md) explains the training setup, test results, and what the live score represents.
+
 Run the experiment from the project root after creating `simulator/generated/pump-demo` as shown above. The experiment uses Python 3.11 or later and its own requirements file.
 
 ```powershell
@@ -153,12 +158,36 @@ Open **Analytics** and select **HD-102 Pasteurizer Circulation Pump** to see a s
 
 **Readings** and **Events** jump to the temperature chart and event history for the selected equipment. Use the event type filter to focus on ML warnings, sensor alerts, confirmed failures, or completed work. Selecting an event shows its surrounding readings.
 
+#### Select a live scenario
+
+Run one command from the project root.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m simulator.live_factory --scenario normal
+.\.venv\Scripts\python.exe -X utf8 -m simulator.live_factory --scenario bearing-wear
+.\.venv\Scripts\python.exe -X utf8 -m simulator.live_factory --scenario load-spike
+```
+
+| Scenario | Asset to select in Analytics | What to watch |
+| --- | --- | --- |
+| `normal` | HD-101 Raw Milk Transfer Pump (Normal demo) | Stable sensor readings with small operating variations. |
+| `bearing-wear` | HD-102 Pasteurizer Circulation Pump (Bearing wear demo) | Temperature and vibration rise over two minutes after a 20-second baseline. The pump continues in the worn state for inspection. |
+| `load-spike` | HD-104 Chilled Water Pump (Load spike demo) | A brief increase in power reaches the sensor warning range and returns to baseline after about 100 seconds. |
+
+Each scenario uses a dedicated asset so its history stays separate from the other modes. The terminal prints the current phase and readings every five seconds. The scenario timings are compressed for a walkthrough. Alert review and maintenance outcomes follow the usual dashboard workflow.
+
 #### Review a warning at Helios Dairy
 
 1. Select **HD-102 Pasteurizer Circulation Pump** in Analytics and look for **Elevated risk**.
 2. Open **Events**, filter to **ML warning**, and choose **Review warning**. Inspect the score and forecast deadline.
 3. Create a work order for the warning and use the same dialog to set its status, record the diagnosis and work performed, and save the outcome. Reopening the warning opens its linked work order.
 4. Return to the timeline to see the warning and completed maintenance. A confirmed failure with a recorded time inside the forecast window also shows the warning lead time in minutes.
+
+### ML warning report
+
+**ML Report** lists recorded warnings across all equipment, with the issue time, forecast deadline, and linked work order outcome. **Outcome not recorded** includes warnings without a work order and warnings whose linked work order has an empty outcome.
+
+The summary covers all recorded warnings. Warning time is the interval from issuance to a linked confirmed failure inside its forecast window. The report shows a missing or out-of-window failure time beside its outcome. Use the outcome filter to focus on specific cases. Open **Review warning** to create or update its work order directly from the report. **View readings** opens Analytics on the relevant asset and warning time. The browser's Back button restores the report filter.
 
 ## Backend tests
 

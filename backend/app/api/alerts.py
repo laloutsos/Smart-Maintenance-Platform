@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.status_groups import OPEN_STATUSES
 from app.database import get_db
 from app.models.alert import Alert
 from app.schemas.alert import AlertResponse, AlertListResponse
@@ -27,6 +29,7 @@ def get_alerts(
     asset_id: int | None = Query(None, ge=1),
     severity: str | None = None,
     alert_status: str | None = Query(None, alias="status"),
+    active_only: bool = False,
     db: Session = Depends(get_db)
 ):
     query = db.query(Alert)
@@ -38,6 +41,9 @@ def get_alerts(
     # Filter by severity
     if severity is not None:
         query = query.filter(Alert.severity == severity)
+
+    if active_only:
+        query = query.filter(func.lower(Alert.status).in_(OPEN_STATUSES))
 
     # Filter by status
     if alert_status is not None:

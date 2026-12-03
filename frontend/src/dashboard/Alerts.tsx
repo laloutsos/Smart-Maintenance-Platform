@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { alertStatuses, getAlerts, getWorkOrders, updateAlertStatus } from "../services/api";
-import type { Alert, AlertStatus, Asset, WorkOrder } from "../services/api";
+import type { Alert, Asset, WorkOrder } from "../services/api";
 import { DetailsDialog } from "./DetailsDialog";
 import { formatDateTime, formatStatus, getAssetName, getPriorityClass } from "./display";
+import { dashboardHref } from "./navigation";
 import { PaginatedDashboardList } from "./PaginatedDashboardList";
 import { WorkOrderForm } from "./WorkOrderForm";
 
@@ -147,17 +148,19 @@ function AlertDetails({ alert, assetName, onDismiss, onOrderSaved, onAlertSaved 
   );
 }
 
-export function Alerts({ assets, revision, onOrderSaved, onAlertSaved }: {
+export function Alerts({ assets, status, revision, onOrderSaved, onAlertSaved }: {
   assets: Asset[];
+  status: string | null;
   revision: number;
   onOrderSaved: () => void;
   onAlertSaved: () => void;
 }) {
   const [selected, setSelected] = useState<Alert>();
-  const [statusFilter, setStatusFilter] = useState<AlertStatus>();
+  const activeOnly = status === "active";
+  const statusFilter = alertStatuses.find((value) => value === status);
   const loadPage = useCallback((options: { page: number; pageSize: number; signal: AbortSignal }) => (
-    getAlerts({ ...options, status: statusFilter })
-  ), [statusFilter]);
+    getAlerts({ ...options, status: statusFilter, activeOnly })
+  ), [statusFilter, activeOnly]);
   const trigger = useRef<HTMLButtonElement>(null);
 
   function dismiss() {
@@ -180,18 +183,19 @@ export function Alerts({ assets, revision, onOrderSaved, onAlertSaved }: {
         Filter by alert status
         <select
           id="alert-status-filter"
-          value={statusFilter ?? ""}
-          onChange={(event) => setStatusFilter(alertStatuses.find((value) => value === event.target.value))}
+          value={activeOnly ? "active" : statusFilter ?? ""}
+          onChange={(event) => { window.location.hash = dashboardHref("alerts", { status: event.currentTarget.value }); }}
         >
           <option value="">All statuses</option>
+          <option value="active">Active</option>
           {alertStatuses.map((status) => <option key={status} value={status}>{formatStatus(status)}</option>)}
         </select>
       </label>
       <PaginatedDashboardList
-        key={statusFilter ?? "all"}
+        key={activeOnly ? "active" : statusFilter ?? "all"}
         title="Reported alerts"
         itemLabel="alerts"
-        emptyMessage={statusFilter ? "No alerts match this status." : "No alerts found."}
+        emptyMessage={activeOnly || statusFilter ? "No alerts match this status." : "No alerts found."}
         loadPage={loadPage}
         revision={revision}
         renderItem={(alert) => {

@@ -1,19 +1,26 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ChevronRight, ClipboardList } from "lucide-react";
-import { getWorkOrders } from "../services/api";
+import { getWorkOrders, workOrderStatuses } from "../services/api";
 import type { Asset, WorkOrder } from "../services/api";
 import { formatStatus, getAssetName, getPriorityClass } from "./display";
 import { DetailsDialog } from "./DetailsDialog";
+import { dashboardHref } from "./navigation";
 import { PaginatedDashboardList } from "./PaginatedDashboardList";
 import { WorkOrderForm } from "./WorkOrderForm";
 
-export function WorkOrders({ assets, revision, onOrderSaved }: {
+export function WorkOrders({ assets, status, revision, onOrderSaved }: {
   assets: Asset[];
+  status: string | null;
   revision: number;
   onOrderSaved: () => void;
 }) {
   const [selected, setSelected] = useState<WorkOrder>();
   const trigger = useRef<HTMLButtonElement>(null);
+  const openOnly = status === "active";
+  const statusFilter = workOrderStatuses.find((value) => value === status);
+  const loadPage = useCallback((options: { page: number; pageSize: number; signal: AbortSignal }) => (
+    getWorkOrders({ ...options, status: statusFilter, openOnly })
+  ), [statusFilter, openOnly]);
 
   function saveOrder(order: WorkOrder) {
     setSelected((previous) => previous?.id === order.id ? order : previous);
@@ -31,11 +38,23 @@ export function WorkOrders({ assets, revision, onOrderSaved }: {
 
   return (
     <>
+      <label className="alert-status-field alert-status-filter">
+        Filter by work order status
+        <select
+          value={openOnly ? "active" : statusFilter ?? ""}
+          onChange={(event) => { window.location.hash = dashboardHref("work-orders", { status: event.currentTarget.value }); }}
+        >
+          <option value="">All statuses</option>
+          <option value="active">Open or in progress</option>
+          {workOrderStatuses.map((value) => <option key={value} value={value}>{formatStatus(value)}</option>)}
+        </select>
+      </label>
       <PaginatedDashboardList
+        key={openOnly ? "active" : statusFilter ?? "all"}
         title="Maintenance tasks"
         itemLabel="work orders"
-        emptyMessage="No work orders found."
-        loadPage={getWorkOrders}
+        emptyMessage={openOnly || statusFilter ? "No work orders match this status." : "No work orders found."}
+        loadPage={loadPage}
         revision={revision}
         renderItem={(order) => (
           <>

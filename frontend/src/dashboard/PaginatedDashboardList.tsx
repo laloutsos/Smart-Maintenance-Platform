@@ -2,17 +2,18 @@ import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import type { PaginatedResponse } from "../services/api";
 
-type ListResponse<T> = { request: string; page: number; data?: PaginatedResponse<T>; failed?: boolean };
+type ListResponse<Page> = { request: string; page: number; data?: Page; failed?: boolean };
 
-export function PaginatedDashboardList<T extends { id: number | string }>({
-  title, itemLabel, singularItemLabel, emptyMessage, loadPage, renderItem, controls, revision = 0, pageSize = 20,
+export function PaginatedDashboardList<Page extends PaginatedResponse<{ id: number | string }>>({
+  title, itemLabel, singularItemLabel, emptyMessage, loadPage, renderItem, renderSummary, controls, revision = 0, pageSize = 20,
 }: {
   title: string;
   itemLabel: string;
   singularItemLabel?: string;
   emptyMessage: string;
-  loadPage: (options: { page: number; pageSize: number; signal: AbortSignal }) => Promise<PaginatedResponse<T>>;
-  renderItem: (item: T) => ReactNode;
+  loadPage: (options: { page: number; pageSize: number; signal: AbortSignal }) => Promise<Page>;
+  renderItem: (item: Page["items"][number]) => ReactNode;
+  renderSummary?: (data: Page) => ReactNode;
   controls?: ReactNode;
   revision?: number;
   pageSize?: number;
@@ -20,7 +21,7 @@ export function PaginatedDashboardList<T extends { id: number | string }>({
   const headingId = useId();
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
-  const [response, setResponse] = useState<ListResponse<T>>();
+  const [response, setResponse] = useState<ListResponse<Page>>();
   const request = `${page}:${attempt}:${revision}`;
   const current = response?.request === request ? response : undefined;
   const data = response?.page === page ? response.data : undefined;
@@ -66,6 +67,7 @@ export function PaginatedDashboardList<T extends { id: number | string }>({
         {data && <span className="view-all">{data.total} {data.total === 1 ? singularItemLabel ?? itemLabel : itemLabel}</span>}
       </div>
 
+      {data && renderSummary?.(data)}
       {controls}
       {!current && !data && <p className="table-state" role="status">Loading {itemLabel}...</p>}
       {current?.failed && (

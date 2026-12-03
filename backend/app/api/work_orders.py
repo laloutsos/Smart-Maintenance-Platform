@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.status_groups import OPEN_STATUSES
 from app.database import get_db
 from app.models.asset import Asset
 from app.models.alert import Alert
@@ -115,6 +117,7 @@ def get_work_orders(
     asset_id: int | None = Query(None, ge=1),
     priority: str | None = None,
     work_order_status: str | None = Query(None, alias="status"),
+    open_only: bool = False,
     alert_id: list[int] | None = Query(None),
     prediction_warning_id: int | None = Query(None, ge=1),
     db: Session = Depends(get_db)
@@ -134,6 +137,9 @@ def get_work_orders(
     # Filter by priority
     if priority is not None:
         query = query.filter(WorkOrder.priority == priority)
+
+    if open_only:
+        query = query.filter(func.lower(WorkOrder.status).in_(OPEN_STATUSES))
 
     # Filter by status
     if work_order_status is not None:

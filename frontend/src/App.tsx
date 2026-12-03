@@ -2,43 +2,42 @@ import { useEffect, useState } from "react";
 import type { Asset } from "./services/api";
 import { Alerts } from "./dashboard/Alerts";
 import { AssetMonitoring } from "./dashboard/AssetMonitoring";
+import { MlReport } from "./dashboard/MlReport";
 import { Overview } from "./dashboard/Overview";
 import { Sidebar } from "./dashboard/Sidebar";
 import { TelemetryPanels } from "./dashboard/TelemetryPanels";
 import { Topbar } from "./dashboard/Topbar";
 import { WorkOrders } from "./dashboard/WorkOrders";
-import { dashboardSections, useDashboardSection } from "./dashboard/navigation";
+import { dashboardSections, useDashboardRoute } from "./dashboard/navigation";
 import { useDashboardData } from "./dashboard/useDashboardData";
 import "./App.css";
 
 const telemetryRefreshMs = 30_000;
 
 export default function App() {
-  const section = useDashboardSection();
+  const { section, status, outcome, assetId, warningId } = useDashboardRoute();
   const [telemetryAsset, setTelemetryAsset] = useState<Asset>();
   const [workOrdersRevision, setWorkOrdersRevision] = useState(0);
   const [alertsRevision, setAlertsRevision] = useState(0);
   const [assetsRevision, setAssetsRevision] = useState(0);
   const [telemetryRevision, setTelemetryRevision] = useState(0);
-  const showingTelemetry = section === "assets" || section === "analytics";
-  const assetListRefresh = section === "assets" ? telemetryRevision : undefined;
+  const refreshLivePage = section === "assets" || section === "analytics" || section === "ml-report";
 
   useEffect(() => {
-    if (!showingTelemetry) {
+    if (!refreshLivePage) {
       return;
     }
     const timer = window.setInterval(() => setTelemetryRevision((revision) => revision + 1), telemetryRefreshMs);
     return () => window.clearInterval(timer);
-  }, [showingTelemetry]);
+  }, [refreshLivePage]);
 
-  const { assets, summary, assetTotal, loading, error, removeAsset } = useDashboardData(
-    section === "overview",
+  const { assets, summary, loading, error, removeAsset } = useDashboardData(
+    section,
     workOrdersRevision,
     alertsRevision,
     assetsRevision,
-    assetListRefresh,
   );
-  const hasOwnData = section === "alerts" || section === "work-orders";
+  const hasOwnData = section !== "overview" && section !== "analytics";
 
   function onOrderSaved() {
     setWorkOrdersRevision((value) => value + 1);
@@ -59,9 +58,8 @@ export default function App() {
     overview: <Overview summary={summary} />,
     assets: (
       <AssetMonitoring
-        assets={assets}
-        assetTotal={assetTotal}
-        loading={loading}
+        key={status === "operational" ? "operational" : "all"}
+        operationalOnly={status === "operational"}
         onOrderSaved={onOrderSaved}
         onViewTelemetry={setTelemetryAsset}
         revision={assetsRevision + telemetryRevision}
@@ -72,17 +70,23 @@ export default function App() {
     alerts: (
       <Alerts
         assets={assets}
+        status={status}
         revision={alertsRevision}
         onOrderSaved={onOrderSaved}
         onAlertSaved={() => setAlertsRevision((value) => value + 1)}
       />
     ),
-    "work-orders": <WorkOrders assets={assets} revision={workOrdersRevision} onOrderSaved={onOrderSaved} />,
+    "work-orders": <WorkOrders assets={assets} status={status} revision={workOrdersRevision} onOrderSaved={onOrderSaved} />,
+    "ml-report": (
+      <MlReport outcome={outcome} revision={telemetryRevision + workOrdersRevision} onOrderSaved={onOrderSaved} />
+    ),
     analytics: (
       <TelemetryPanels
         assets={assets}
         assetsLoading={loading}
         selectedAsset={telemetryAsset}
+        linkedAssetId={assetId}
+        linkedWarningId={warningId}
         onSelectAsset={setTelemetryAsset}
         telemetryRevision={telemetryRevision}
         workOrdersRevision={workOrdersRevision}
@@ -94,7 +98,10 @@ export default function App() {
   return (
     <div className="app-shell">
       <Sidebar activeSection={section} />
-      <main className="main-content" aria-labelledby="dashboard-page-title">
+      <main
+        className={section === "overview" ? "main-content overview-page" : "main-content"}
+        aria-labelledby="dashboard-page-title"
+      >
         <Topbar title={dashboardSections[section]} />
         <div className="dashboard-content">
           {!hasOwnData && loading && <div className="api-message" role="status">Loading dashboard data...</div>}

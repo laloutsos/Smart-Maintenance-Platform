@@ -9,6 +9,7 @@ from app.models.asset import Asset
 from app.models.prediction_warning import PredictionWarning
 from app.models.work_order import WorkOrder
 from app.schemas.timeline import TimelineEvent, TimelineEventType, TimelineResponse, TimelineWarning
+from app.services.warning_outcomes import warning_lead_minutes
 
 
 router = APIRouter(prefix="/api/v1/assets/{asset_id}/timeline", tags=["Asset Timeline"])
@@ -19,6 +20,7 @@ def get_asset_timeline(
     asset_id: int,
     time_window: TimeWindow,
     event_type: TimelineEventType | None = None,
+    warning_id: int | None = Query(default=None, ge=1),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -76,6 +78,8 @@ def get_asset_timeline(
     }
     events = (sources[event_type] if event_type else union_all(*sources.values())).subquery()
     query = select(events)
+    if warning_id is not None:
+        query = query.where(events.c.warning_id == warning_id)
     start, end = time_window
     if start is not None:
         query = query.where(events.c.occurred_at >= start)
@@ -99,20 +103,14 @@ def get_asset_timeline(
             .where(PredictionWarning.id.in_(warning_ids))
         ).all()
         for warning, failed_at in details:
-            occurred_at = to_utc(warning.occurred_at)
-            forecast_until = to_utc(warning.forecast_until)
-            failure_time = to_utc(failed_at) if failed_at is not None else None
-            lead = None
-            if failure_time is not None and occurred_at < failure_time <= forecast_until:
-                lead = round((failure_time - occurred_at).total_seconds() / 60, 2)
             warning_details[warning.id] = TimelineWarning(
                 id=warning.id,
                 measured_at=to_utc(warning.measured_at),
-                forecast_until=forecast_until,
+                forecast_until=to_utc(warning.forecast_until),
                 score=warning.score,
                 threshold=warning.threshold,
                 model_version=warning.model_version,
-                warning_lead_minutes=lead,
+                warning_lead_minutes=warning_lead_minutes(warning.occurred_at, warning.forecast_until, failed_at),
             )
 
     return TimelineResponse(

@@ -60,3 +60,18 @@ def test_dashboard_summary_counts_records_beyond_the_first_page(client, asset_id
         "active_alerts": 104,
         "open_work_orders": 105,
     }
+
+
+    for endpoint, parameter, summary_key, statuses in (
+        ("assets", "operational_only", "operational_assets", {"active", "online"}),
+        ("alerts", "active_only", "active_alerts", {"open", "in_progress"}),
+        ("work-orders", "open_only", "open_work_orders", {"open", "in_progress"}),
+    ):
+        result = client.get(
+            f"/api/v1/{endpoint}/",
+            params={parameter: "true", "page": 2, "page_size": 100},
+        )
+        assert result.status_code == 200, result.text
+        assert result.json()["total"] == response.json()[summary_key]
+        assert len(result.json()["items"]) == response.json()[summary_key] - 100
+        assert all(item["status"].lower() in statuses for item in result.json()["items"])

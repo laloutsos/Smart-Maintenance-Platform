@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Boxes, ClipboardList, Gauge, LayoutDashboard } from "lucide-react";
+import { Activity, AlertTriangle, Boxes, ChartColumn, ClipboardList, Gauge, LayoutDashboard } from "lucide-react";
 
 import { dashboardSections } from "./navigation";
 import type { DashboardSection } from "./navigation";
@@ -9,6 +9,7 @@ const sectionIcons = {
   alerts: AlertTriangle,
   "work-orders": ClipboardList,
   analytics: Gauge,
+  "ml-report": ChartColumn,
 };
 
 export function Sidebar({ activeSection }: { activeSection: DashboardSection }) {

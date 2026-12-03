@@ -1,17 +1,16 @@
 import { useRef, useState } from "react";
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import type { Asset, AssetWithTelemetry, WorkOrder } from "../services/api";
+import type { Asset, WorkOrder } from "../services/api";
 import { AssetDetails } from "./AssetDetails";
 import { AssetForm } from "./AssetForm";
 import { DetailsDialog } from "./DetailsDialog";
 import { TelemetryStatusDisplay } from "./TelemetryStatusDisplay";
 import { formatStatus, getAssetStatusClass } from "./display";
+import { dashboardHref } from "./navigation";
 import { useAssetSearch } from "./useAssetSearch";
 
-export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrderSaved, onViewTelemetry, onAssetSaved, onAssetDeleted }: {
-  assets: AssetWithTelemetry[];
-  assetTotal: number;
-  loading: boolean;
+export function AssetMonitoring({ operationalOnly, revision, onOrderSaved, onViewTelemetry, onAssetSaved, onAssetDeleted }: {
+  operationalOnly: boolean;
   revision: number;
   onAssetSaved: (asset: Asset) => void;
   onAssetDeleted: (id: number) => void;
@@ -25,8 +24,8 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const assetTrigger = useRef<HTMLButtonElement>(null);
-  const { text, changeText, query, page, setPage, current, totalPages, retry } = useAssetSearch(revision);
-  const rows = query ? (current?.data?.items ?? []) : assets;
+  const { text, changeText, query, page, setPage, current, totalPages, retry } = useAssetSearch(revision, operationalOnly);
+  const rows = current?.data?.items ?? [];
   const searching = Boolean(query && !current);
   const matchingCount = current?.data?.total;
 
@@ -52,9 +51,6 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
     setSelectedAsset((current) => current?.id === asset.id ? null : current);
     setAddedAsset((current) => current?.id === asset.id ? undefined : current);
     setDeletedName(asset.name);
-    if (query) {
-      retry();
-    }
     onAssetDeleted(asset.id);
     searchInput.current?.focus();
   }
@@ -67,7 +63,9 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
           <p>Choose a machine to see its readings and maintenance history.</p>
         </div>
         <div className="asset-list-actions">
-          <span className="view-all">{assetTotal} registered</span>
+          {matchingCount !== undefined && !query && (
+            <span className="view-all">{matchingCount} {operationalOnly ? "operational" : "registered"}</span>
+          )}
           <button
             ref={addButton}
             type="button"
@@ -100,6 +98,18 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
       )}
 
       <div className="asset-search">
+        <label className="alert-status-field">
+          Filter by asset status
+          <select
+            value={operationalOnly ? "operational" : ""}
+            onChange={(event) => {
+              window.location.hash = dashboardHref("assets", { status: event.currentTarget.value });
+            }}
+          >
+            <option value="">All statuses</option>
+            <option value="operational">Operational</option>
+          </select>
+        </label>
         <div className="search-box">
           <Search size={17} aria-hidden="true" />
           <input
@@ -124,19 +134,22 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
         )}
       </div>
 
+      {!query && !current && <p className="table-state" role="status">Loading assets...</p>}
       {current?.error && (
         <div className="table-state">
-          <p role="alert">Could not search assets.</p>
+          <p role="alert">Could not load assets.</p>
           <button type="button" className="button" onClick={retry}>Try again</button>
         </div>
       )}
-      {matchingCount === 0 && (
+      {query && matchingCount === 0 && (
         <div className="table-state">
           <p>No assets match your search.</p>
           <button type="button" className="button" onClick={clearSearch}>Clear search</button>
         </div>
       )}
-      {!query && !loading && rows.length === 0 && <p className="table-state">No assets found.</p>}
+      {!query && matchingCount === 0 && (
+        <p className="table-state">{operationalOnly ? "No operational assets found." : "No assets found."}</p>
+      )}
 
       {rows.length > 0 && (
         <div className="table-wrapper">
@@ -187,8 +200,8 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
         </div>
       )}
 
-      {query && totalPages > 1 && (
-        <nav className="pagination" aria-label="Asset search pages">
+      {totalPages > 1 && (
+        <nav className="pagination" aria-label="Asset pages">
           <button type="button" className="button" disabled={page === 1} onClick={() => setPage(page - 1)}>
             Previous
           </button>

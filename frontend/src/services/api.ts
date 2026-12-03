@@ -51,6 +51,40 @@ export interface DashboardSummary {
     open_work_orders: number;
 }
 
+export type WarningReportFilter = WorkOrderOutcome | "pending";
+
+export interface WarningReportItem {
+    id: number;
+    asset_id: number;
+    asset_name: string;
+    occurred_at: string;
+    forecast_until: string;
+    score: number;
+    threshold: number;
+    model_version: string;
+    work_order_id: number | null;
+    outcome: WorkOrderOutcome | null;
+    failure_occurred_at: string | null;
+    warning_lead_minutes: number | null;
+}
+
+export type WarningReport = PaginatedResponse<WarningReportItem> & {
+    summary: {
+        total_warnings: number;
+        outcomes_pending: number;
+        failures_in_forecast: number;
+        median_warning_minutes: number | null;
+    };
+};
+
+export function getWarningReport({ page, pageSize, signal, outcome }: PageRequest & { outcome?: WarningReportFilter }) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (outcome) {
+        params.set("outcome", outcome);
+    }
+    return apiRequest<WarningReport>(`/api/v1/dashboard/ml-report?${params}`, { signal, cache: "no-store" });
+}
+
 export type AssetInput = Pick<Asset, "name" | "asset_type" | "location">;
 
 export const alertStatuses = ["open", "in_progress", "resolved"] as const;
@@ -169,12 +203,17 @@ export function getDashboardSummary(signal?: AbortSignal) {
 }
 
 // Fetch assets
-export function getAssets({ search = "", page = 1, signal }: {
+export function getAssets({ search = "", operationalOnly, page = 1, pageSize = 100, signal }: {
     search?: string;
+    operationalOnly?: boolean;
     page?: number;
+    pageSize?: number;
     signal?: AbortSignal;
 } = {}) {
-    const params = new URLSearchParams({ page: String(page), page_size: "100" });
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (operationalOnly) {
+        params.set("operational_only", "true");
+    }
     if (search) {
         params.set("search", search);
     }
@@ -207,9 +246,10 @@ export async function deleteAsset(id: number) {
 }
 
 // Fetch alerts
-export function getAlerts({ assetId, status, page = 1, pageSize = 100, signal }: {
+export function getAlerts({ assetId, status, activeOnly, page = 1, pageSize = 100, signal }: {
     assetId?: number;
     status?: AlertStatus;
+    activeOnly?: boolean;
     page?: number;
     pageSize?: number;
     signal?: AbortSignal;
@@ -220,6 +260,9 @@ export function getAlerts({ assetId, status, page = 1, pageSize = 100, signal }:
     }
     if (status) {
         params.set("status", status);
+    }
+    if (activeOnly) {
+        params.set("active_only", "true");
     }
     return apiRequest<PaginatedResponse<Alert>>(`/api/v1/alerts/?${params}`, { signal });
 }
@@ -256,12 +299,16 @@ export function getRecentMeasurements(assetId: number, signal: AbortSignal, page
     return getMeasurements(assetId, { pageSize, signal });
 }
 
-export function getAssetTimeline(assetId: number, { page, pageSize, signal, eventType }: PageRequest & {
+export function getAssetTimeline(assetId: number, { page, pageSize, signal, eventType, warningId }: PageRequest & {
     eventType?: TimelineEvent["event_type"];
+    warningId?: number;
 }) {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
     if (eventType) {
         params.set("event_type", eventType);
+    }
+    if (warningId !== undefined) {
+        params.set("warning_id", String(warningId));
     }
     return apiRequest<PaginatedResponse<TimelineEvent>>(`/api/v1/assets/${assetId}/timeline/?${params}`, { signal });
 }
@@ -285,10 +332,12 @@ export function getMaintenanceHistory(assetId: number, page: number, signal: Abo
 }
 
 // Fetch work orders
-export async function getWorkOrders({ assetId, alertIds, predictionWarningId, page = 1, pageSize = 100, signal }: {
+export async function getWorkOrders({ assetId, alertIds, predictionWarningId, status, openOnly, page = 1, pageSize = 100, signal }: {
     assetId?: number;
     alertIds?: number[];
     predictionWarningId?: number;
+    status?: WorkOrderStatus;
+    openOnly?: boolean;
     page?: number;
     pageSize?: number;
     signal?: AbortSignal;
@@ -302,6 +351,12 @@ export async function getWorkOrders({ assetId, alertIds, predictionWarningId, pa
     }
     for (const id of alertIds ?? []) {
         params.append("alert_id", String(id));
+    }
+    if (status) {
+        params.set("status", status);
+    }
+    if (openOnly) {
+        params.set("open_only", "true");
     }
     return apiRequest<PaginatedResponse<WorkOrder>>(`/api/v1/work-orders/?${params}`, { signal });
 }

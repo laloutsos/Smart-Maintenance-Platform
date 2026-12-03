@@ -1,6 +1,6 @@
 # SmartMaintain testing guide
 
-SmartMaintain has 53 backend test cases and seven browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
+SmartMaintain has 55 backend test cases and eight browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
 
 ## Run the tests
 
@@ -66,6 +66,7 @@ In [`test_delete_asset_preserves_linked_measurement`](../backend/tests/test_asse
 | [`test_timeline.py`](../backend/tests/test_timeline.py) | 7 | Timeline events combine alerts, timestamped failures, and completed orders for one asset. The tests cover deterministic pagination, inclusive time bounds, an empty history, and validation of the time windows shared with measurements. |
 | [`test_failure_predictions.py`](../backend/tests/test_failure_predictions.py) | 4 | Live predictions score a complete hour of telemetry, ignore future readings, and report incomplete or stale history, unsupported equipment, and a missing model. |
 | [`test_prediction_warnings.py`](../backend/tests/test_prediction_warnings.py) | 2 | Consecutive elevated readings form one warning. A delayed packet preserves the warning, and an eligible linked failure displays the correct lead time. |
+| [`test_ml_report.py`](../backend/tests/test_ml_report.py) | 2 | The empty report has zero totals. Totals span all pages, pending outcomes include unlinked warnings, and only confirmed failures within the forecast contribute to warning time. |
 
 A parametrized test runs the same assertions with several inputs. For example, the measurement validation function contributes three cases because pytest gives it three separate invalid readings.
 
@@ -83,6 +84,10 @@ The history test creates two completed orders with fixed dates and one open orde
 
 Page one must contain the most recent completed order and the matching readings. Page two must contain the earlier completed order with empty reading fields because the seeded readings fall outside its window. The order used for history is completion time, and the reading window is up to 24 hours on each side.
 
+## Live simulator scenarios
+
+Run `python -m unittest simulator.test_live_scenarios` from the project root. The tests check stable operation, rising temperature and vibration during bearing wear, and a temporary power warning followed by recovery.
+
 ## How the browser tests work
 
 [`playwright.config.ts`](../frontend/playwright.config.ts) starts Vite on port `4173` and an isolated FastAPI server on port `8010`. It sets `VITE_API_URL` for the test frontend so the browser sends its requests to that server. The English locale and UTC browser timezone make time and number formatting predictable.
@@ -96,7 +101,7 @@ The test server in [`browser_app.py`](../backend/tests/browser_app.py) mounts th
 
 The browser tests use one Playwright worker because they share a test server. A lock serializes access to its single SQLite connection. Each test starts with its own empty data set, and the application uses its normal routes for the actions performed in the dashboard.
 
-### The seven browser scenarios
+### The eight browser scenarios
 
 1. **Navigation.** Open a direct link to Work Orders, check the selected menu item, and verify that the Assets view is absent. Switch to Alerts, then use browser Back and reload to confirm that the address restores the right view.
 2. **Equipment management.** Start with an empty inventory at a viewport width of 390 pixels. Add an asset, find it by location, edit its name and location, and verify that the old search stops matching. Cancel deletion once, then confirm it and check that the inventory becomes empty again.
@@ -105,7 +110,8 @@ The browser tests use one Playwright worker because they share a test server. A 
 5. **Event timeline.** Record a failure with readings at the event, at the edges of its two-hour window, and just outside that window. Add 31 newer readings. Select the failure and check that the chart marks the event and shows the five readings in its window, counting the reading at the event only once. Select the maintenance completion to check an empty window, then switch back to the latest readings.
 
 6. **Telemetry status.** Start with a machine showing **No readings**. Store an old reading and advance the browser clock to trigger a refresh, then check **Stale** in the Assets search results and Analytics. Send a new reading through the test MQTT route and verify that both views update to **Recent**.
-7. **ML warning to maintenance.** Seed an hour of pump readings and publish an elevated reading. On a narrow viewport, jump to Events, filter for ML warnings, create the warning's work order and complete it with findings. Check that the warning links back to the order and the timeline shows completed maintenance.
+7. **ML warning to maintenance.** Seed an hour of pump readings and publish an elevated reading. On a narrow viewport, open a pending warning in Analytics from ML Report. Verify that reload restores the warning and Back restores the report filter. Create and complete the linked work order in the report, then check the recorded outcome and maintenance event.
+8. **Overview shortcuts.** Follow all four cards to the matching lists. Verify that operational assets, active alerts and unfinished work orders retain their filters through reload or browser Back.
 
 The scenarios live in [`dashboard.spec.ts`](../frontend/tests/dashboard.spec.ts). Playwright finds controls by their labels or accessible roles, such as a button named **Save changes**. Its assertions wait for the expected state, which matters when a form saves or a search fetches results asynchronously.
 

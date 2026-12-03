@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
+import type { DashboardSection } from "./navigation";
 import { getAssets, getDashboardSummary } from "../services/api";
 import type { AssetWithTelemetry, DashboardSummary, PaginatedResponse } from "../services/api";
 
 type LoadResult<T> = { data: T; error?: never } | { data?: never; error: string };
 
 export function useDashboardData(
-  includeOverview: boolean, workOrdersRevision: number, alertsRevision: number, assetsRevision: number,
-  assetListRefresh?: number,
+  section: DashboardSection, workOrdersRevision: number, alertsRevision: number, assetsRevision: number,
 ) {
+  const includeOverview = section === "overview";
+  const loadCatalog = section === "alerts" || section === "work-orders" || section === "analytics";
   const [inventory, setInventory] = useState<LoadResult<PaginatedResponse<AssetWithTelemetry>>>();
   const [overview, setOverview] = useState<LoadResult<DashboardSummary>>();
 
   useEffect(() => {
-    if (includeOverview) {
+    if (!loadCatalog) {
       return;
     }
     const controller = new AbortController();
@@ -33,7 +35,7 @@ export function useDashboardData(
 
     void loadAssets();
     return () => controller.abort();
-  }, [includeOverview, assetsRevision, assetListRefresh]);
+  }, [loadCatalog, assetsRevision]);
 
   useEffect(() => {
     if (!includeOverview) {
@@ -72,7 +74,6 @@ export function useDashboardData(
   return {
     removeAsset,
     assets: inventory?.data?.items ?? [],
-    assetTotal: inventory?.data?.total ?? 0,
     summary: overview?.data,
     loading: includeOverview ? !overview : !inventory,
     error: includeOverview ? overview?.error : inventory?.error,

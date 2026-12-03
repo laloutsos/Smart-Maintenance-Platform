@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.api.time_window import to_utc
+from app.services.status_groups import OPERATIONAL_ASSET_STATUSES
 from app.database import get_db
 from app.models.alert import Alert
 from app.models.asset import Asset
@@ -97,10 +98,14 @@ def get_assets(
     page_size: int = Query(default=10, ge=1, le=100),
     asset_type: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    operational_only: bool = False,
     search: str | None = Query(default=None),
     db: Session = Depends(get_db)
 ):
     query = db.query(Asset)
+
+    if operational_only:
+        query = query.filter(func.lower(Asset.status).in_(OPERATIONAL_ASSET_STATUSES))
 
     # Filter by asset type
     if asset_type:

@@ -120,7 +120,7 @@ test("an incoming alert can lead to completed maintenance and protected history"
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(dialog.getByText("Work order saved.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByText("completed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Maintenance tasks" }).getByText("completed", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(summaryCount("Open Work Orders")).toHaveText("0");
@@ -251,6 +251,7 @@ test("telemetry status updates when readings age or resume", async ({ page, requ
 
 
 test("technician opens and completes a work order from an ML warning", async ({ page, request }) => {
+  await createAsset(request, "Standby pump");
   const assetId = await createAsset(request, "HD-102 Pasteurizer Circulation Pump");
   const now = Date.now() - 15_000;
   for (let step = 12; step > 0; step--) {
@@ -262,12 +263,21 @@ test("technician opens and completes a work order from an ML warning", async ({ 
   expect(measurement.status()).toBe(204);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#analytics");
-  await page.getByRole("button", { name: "Events", exact: true }).click();
-  const timeline = page.getByRole("region", { name: "Event Timeline" });
-  await timeline.getByRole("combobox", { name: "Event type" }).selectOption("prediction_warning");
-  await expect(timeline.getByRole("button", { name: /ML warning Score/ })).toBeVisible();
-  await timeline.getByRole("button", { name: "Review warning" }).click();
+  await page.goto("/#ml-report?outcome=pending");
+  const report = page.getByRole("region", { name: "ML warning outcomes" });
+  const filter = report.getByRole("combobox", { name: "Filter by outcome" });
+  await expect(report.locator(".warning-report-row").getByText("Outcome not recorded", { exact: true })).toBeVisible();
+  const issuedAt = await report.locator(".warning-report-row time").first().getAttribute("datetime");
+  expect(issuedAt).not.toBeNull();
+  await report.getByRole("link", { name: "View readings" }).click();
+  const chart = page.getByRole("region", { name: "Temperature Monitoring" });
+  await expect(page.getByRole("combobox", { name: "Equipment", exact: true })).toHaveValue(String(assetId));
+  await expect(chart.locator("time")).toHaveAttribute("datetime", String(issuedAt));
+  await page.reload();
+  await expect(chart.locator("time")).toHaveAttribute("datetime", String(issuedAt));
+  await page.goBack();
+  await expect(filter).toHaveValue("pending");
+  await report.getByRole("button", { name: "Review warning", exact: true }).click();
 
   const review = page.getByRole("dialog", { name: "Review ML warning" });
   await review.getByRole("button", { name: "Create work order" }).click();
@@ -280,7 +290,83 @@ test("technician opens and completes a work order from an ML warning", async ({ 
   await expect(review.getByText("Work order saved.")).toBeVisible();
   await review.getByRole("button", { name: "Close" }).click();
 
-  await expect(timeline.getByRole("button", { name: /Review WO-/ })).toBeVisible();
+  await expect(report.getByText("No warnings match this outcome.")).toBeVisible();
+  await filter.selectOption("");
+  await expect(report.locator(".warning-report-row").getByText("Preventive maintenance", { exact: true })).toBeVisible();
+  await report.getByRole("button", { name: /Review WO-/ }).click();
+  await expect(review.getByLabel("Diagnosis (optional)")).toHaveValue("Simulated bearing wear");
+  await review.getByRole("button", { name: "Close" }).click();
+
+  await report.getByRole("link", { name: "View readings" }).click();
+  await expect(chart.locator("time")).toHaveAttribute("datetime", String(issuedAt));
+  const timeline = page.getByRole("region", { name: "Event Timeline" });
   await timeline.getByRole("combobox", { name: "Event type" }).selectOption("maintenance_completed");
   await expect(timeline.getByRole("button", { name: /Maintenance completed.*Inspect pump after ML warning/ })).toBeVisible();
+});
+
+
+test("overview cards open their status lists and preserve filters through navigation", async ({ page, request }) => {
+  const pumps = [
+    { name: "Intake pump", alertStatus: "open", orderStatus: "open" },
+    { name: "Chiller pump", alertStatus: "in_progress", orderStatus: "in_progress" },
+    { name: "Packing pump", alertStatus: "resolved", orderStatus: "completed" },
+  ];
+  for (const pump of pumps) {
+    const assetId = await createAsset(request, pump.name);
+    const sent = await request.post(`${apiUrl}/__tests__/telemetry/${assetId}`, {
+      data: { temperature_c: 85, vibration_mm_s: 2, power_kw: 4 },
+    });
+    expect(sent.status()).toBe(204);
+    const alerts = await request.get(`${apiUrl}/api/v1/alerts/?asset_id=${assetId}`);
+    const { items }: { items: { id: number }[] } = await alerts.json();
+    const alert = await request.patch(`${apiUrl}/api/v1/alerts/${items[0].id}`, {
+      data: { status: pump.alertStatus },
+    });
+    expect(alert.ok()).toBe(true);
+    const created = await request.post(`${apiUrl}/api/v1/work-orders/`, {
+      data: { asset_id: assetId, title: `Inspect ${pump.name}`, description: "Check pump seal." },
+    });
+    expect(created.status()).toBe(201);
+    const order: { id: number } = await created.json();
+    const updated = await request.patch(`${apiUrl}/api/v1/work-orders/${order.id}`, {
+      data: { status: pump.orderStatus },
+    });
+    expect(updated.ok()).toBe(true);
+  }
+
+  await page.goto("/#overview");
+  await page.getByRole("link", { name: /^Total Assets/ }).click();
+  const assets = page.getByRole("region", { name: "Asset Monitoring" });
+  await expect(assets.getByRole("combobox", { name: "Filter by asset status" })).toHaveValue("");
+  await expect(assets.getByRole("row")).toHaveCount(4);
+
+  await page.goBack();
+  await page.getByRole("link", { name: /^Operational Assets/ }).click();
+  await expect(page).toHaveURL(/#assets\?status=operational$/);
+  await page.reload();
+  await expect(assets.getByRole("combobox", { name: "Filter by asset status" })).toHaveValue("operational");
+  await expect(assets.getByText("3 operational", { exact: true })).toBeVisible();
+
+  await page.goBack();
+  await page.getByRole("link", { name: /^Active Alerts/ }).click();
+  const alertFilter = page.getByRole("combobox", { name: "Filter by alert status" });
+  await expect(alertFilter).toHaveValue("active");
+  const alerts = page.getByRole("region", { name: "Reported alerts" });
+  await expect(alerts.getByRole("button", { name: /Open alert.*Intake pump/ })).toBeVisible();
+  await expect(alerts.getByRole("button", { name: /Open alert.*Chiller pump/ })).toBeVisible();
+  await expect(alerts.getByRole("button", { name: /Open alert.*Packing pump/ })).toHaveCount(0);
+  await alertFilter.selectOption("resolved");
+  await expect(alerts.getByRole("button", { name: /Open alert.*Packing pump/ })).toBeVisible();
+  await page.goBack();
+  await expect(alertFilter).toHaveValue("active");
+  await expect(alerts.getByRole("button", { name: /Open alert.*Intake pump/ })).toBeVisible();
+
+  await page.goBack();
+  await page.getByRole("link", { name: /^Open Work Orders/ }).click();
+  await expect(page).toHaveURL(/#work-orders\?status=active$/);
+  await expect(page.getByRole("combobox", { name: "Filter by work order status" })).toHaveValue("active");
+  const orders = page.getByRole("region", { name: "Maintenance tasks" });
+  await expect(orders.getByRole("button", { name: "Inspect Intake pump" })).toBeVisible();
+  await expect(orders.getByRole("button", { name: "Inspect Chiller pump" })).toBeVisible();
+  await expect(orders.getByRole("button", { name: "Inspect Packing pump" })).toHaveCount(0);
 });

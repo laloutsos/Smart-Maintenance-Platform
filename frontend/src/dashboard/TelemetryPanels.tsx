@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { getAsset, getMeasurements, getRecentMeasurements } from "../services/api";
+import { getAsset, getAssetTimeline, getMeasurements, getRecentMeasurements } from "../services/api";
 import type { Asset, SensorMeasurement, TelemetryStatus, TimelineEvent } from "../services/api";
 import { AssetTimeline } from "./AssetTimeline";
 import { FailurePredictionPanel, liveRefreshMs } from "./FailurePredictionPanel";
+import { dashboardHref } from "./navigation";
 import { SensorOverview } from "./SensorOverview";
 import { TelemetryStatusDisplay } from "./TelemetryStatusDisplay";
 import { TemperatureChart } from "./TemperatureChart";
@@ -19,6 +20,12 @@ type EventWindow = {
 
 type ReadingResult = { items: SensorMeasurement[]; limited?: boolean } | { error: true };
 type ReadingRequest = { eventWindow?: EventWindow };
+type LinkedReadings = { asset: Asset; event?: TimelineEvent };
+
+function getEventWindow(event: TimelineEvent): EventWindow {
+  const time = Date.parse(event.occurred_at);
+  return { event, timeRange: [time - eventWindowMs, time + eventWindowMs] };
+}
 
 async function getEventReadings(assetId: number, { event, timeRange }: EventWindow, signal: AbortSignal) {
   const [start, end] = timeRange;
@@ -47,8 +54,9 @@ async function getEventReadings(assetId: number, { event, timeRange }: EventWind
   return { items, limited: before.total > before.items.length || after.total > after.items.length };
 }
 
-function TelemetryReadings({ assetId, assetsLoading, telemetryRevision, workOrdersRevision, onOrderSaved }: {
+function TelemetryReadings({ assetId, assetsLoading, initialEvent, telemetryRevision, workOrdersRevision, onOrderSaved }: {
   assetId?: number;
+  initialEvent?: TimelineEvent;
   assetsLoading: boolean;
   telemetryRevision: number;
   workOrdersRevision: number;
@@ -56,7 +64,9 @@ function TelemetryReadings({ assetId, assetsLoading, telemetryRevision, workOrde
 }) {
   const [telemetry, setTelemetry] = useState<TelemetryStatus | null>();
   const [statusAttempt, setStatusAttempt] = useState(0);
-  const [request, setRequest] = useState<ReadingRequest>({});
+  const [request, setRequest] = useState<ReadingRequest>(() => (
+    initialEvent ? { eventWindow: getEventWindow(initialEvent) } : {}
+  ));
   const [response, setResponse] = useState<{ request: ReadingRequest; result: ReadingResult }>();
   const { eventWindow } = request;
   const result = response?.request === request ? response.result : undefined;
@@ -125,6 +135,12 @@ function TelemetryReadings({ assetId, assetsLoading, telemetryRevision, workOrde
     return () => controller.abort();
   }, [assetId, telemetryRevision, statusAttempt]);
 
+  useEffect(() => {
+    if (initialEvent) {
+      jumpToAnalytics("analytics-readings");
+    }
+  }, [initialEvent]);
+
   function refresh() {
     setRequest((current) => ({ ...current }));
     setStatusAttempt((attempt) => attempt + 1);
@@ -135,12 +151,14 @@ function TelemetryReadings({ assetId, assetsLoading, telemetryRevision, workOrde
       return;
     }
 
-    const time = Date.parse(event.occurred_at);
-    setRequest({ eventWindow: { event, timeRange: [time - eventWindowMs, time + eventWindowMs] } });
+    setRequest({ eventWindow: getEventWindow(event) });
   }
 
   function showLatest() {
     setRequest({});
+    if (initialEvent && assetId !== undefined) {
+      window.location.hash = dashboardHref("analytics", { asset: assetId });
+    }
   }
 
   let message = "No readings recorded for this asset.";
@@ -212,18 +230,70 @@ function jumpToAnalytics(id: string) {
   panel?.scrollIntoView({ block: "start" });
 }
 
-export function TelemetryPanels({ assets, assetsLoading, selectedAsset, onSelectAsset, telemetryRevision, workOrdersRevision, onOrderSaved }: {
+export function TelemetryPanels({
+  assets, assetsLoading, selectedAsset, linkedAssetId, linkedWarningId,
+  onSelectAsset, telemetryRevision, workOrdersRevision, onOrderSaved,
+}: {
   assets: Asset[];
   assetsLoading: boolean;
   selectedAsset?: Asset;
+  linkedAssetId?: number;
+  linkedWarningId?: number;
   onSelectAsset: (asset: Asset) => void;
   telemetryRevision: number;
   workOrdersRevision: number;
   onOrderSaved: () => void;
 }) {
-  const activeAsset = selectedAsset ?? assets[0];
-  const options = selectedAsset && !assets.some((asset) => asset.id === selectedAsset.id)
-    ? [...assets, selectedAsset]
+  const linkKey = `${linkedAssetId}:${linkedWarningId}`;
+  const [linkResponse, setLinkResponse] = useState<{ key: string; readings: LinkedReadings | null }>();
+  const link = linkResponse?.key === linkKey ? linkResponse.readings : undefined;
+
+  useEffect(() => {
+    if (linkedAssetId === undefined) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function loadLink(id: number) {
+      try {
+        const [asset, timeline] = await Promise.all([
+          getAsset(id, signal),
+          linkedWarningId === undefined ? undefined : getAssetTimeline(id, {
+            page: 1, pageSize: 1, warningId: linkedWarningId, eventType: "prediction_warning", signal,
+          }),
+        ]);
+
+        if (!signal.aborted) {
+          setLinkResponse({ key: linkKey, readings: { asset, event: timeline?.items[0] } });
+        }
+      } catch {
+        if (!signal.aborted) {
+          setLinkResponse({ key: linkKey, readings: null });
+        }
+      }
+    }
+
+    void loadLink(linkedAssetId);
+    return () => controller.abort();
+  }, [linkedAssetId, linkedWarningId, linkKey]);
+
+  if (linkedAssetId !== undefined && link === undefined) {
+    return <p className="api-message" role="status">Loading linked readings...</p>;
+  }
+  if (link === null) {
+    return (
+      <div className="api-error">
+        <p role="alert">Could not open the linked readings.</p>
+        <a href={dashboardHref("analytics")}>Open Analytics</a>
+      </div>
+    );
+  }
+
+  const activeAsset = link?.asset ?? selectedAsset ?? assets[0];
+  const options = activeAsset && !assets.some((asset) => asset.id === activeAsset.id)
+    ? [...assets, activeAsset]
     : assets;
 
   return (
@@ -237,6 +307,9 @@ export function TelemetryPanels({ assets, assetsLoading, selectedAsset, onSelect
               const asset = options.find((option) => option.id === id);
               if (asset) {
                 onSelectAsset(asset);
+                if (linkedAssetId !== undefined) {
+                  window.location.hash = dashboardHref("analytics", { asset: asset.id });
+                }
               }
             }}>
               {options.map((asset) => (
@@ -250,10 +323,14 @@ export function TelemetryPanels({ assets, assetsLoading, selectedAsset, onSelect
           </div>
         </div>
       )}
+      {link && linkedWarningId !== undefined && !link.event && (
+        <p className="api-message linked-warning-message" role="status">This warning is unavailable for the selected equipment.</p>
+      )}
       <TelemetryReadings
-        key={activeAsset?.id}
+        key={`${activeAsset?.id}:${linkedWarningId}`}
         assetId={activeAsset?.id}
-        assetsLoading={assetsLoading}
+        assetsLoading={!link && assetsLoading}
+        initialEvent={link?.event}
         telemetryRevision={telemetryRevision}
         workOrdersRevision={workOrdersRevision}
         onOrderSaved={onOrderSaved}

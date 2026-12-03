@@ -10,7 +10,7 @@ type SearchResponse = {
   | { data?: never; error: string }
 );
 
-export function useAssetSearch(revision: number) {
+export function useAssetSearch(revision: number, operationalOnly: boolean) {
   const [text, setText] = useState("");
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
@@ -20,14 +20,10 @@ export function useAssetSearch(revision: number) {
   const totalPages = response?.query === query ? response.data?.total_pages ?? 0 : 0;
 
   useEffect(() => {
-    if (!query) {
-      return;
-    }
-
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const data = await getAssets({ search: query, page, signal: controller.signal });
+        const data = await getAssets({ search: query, operationalOnly, page, pageSize: 20, signal: controller.signal });
         if (!controller.signal.aborted) {
           const lastPage = Math.max(1, data.total_pages);
           if (page > lastPage) {
@@ -41,13 +37,13 @@ export function useAssetSearch(revision: number) {
           setResponse({ query, page, error: "Could not search assets. Please try again." });
         }
       }
-    }, 300);
+    }, query ? 300 : 0);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, page, attempt, revision]);
+  }, [query, operationalOnly, page, attempt, revision]);
 
   function changeText(value: string) {
     setText(value);

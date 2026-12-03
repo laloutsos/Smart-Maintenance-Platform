@@ -83,7 +83,8 @@ export function AssetTimeline({ assetId, selectedEventId, onSelectEvent, revisio
       {review && (
         <PredictionWarningReview
           assetId={assetId}
-          event={review}
+          occurredAt={review.occurred_at}
+          warning={review.prediction_warning}
           onOrderSaved={onOrderSaved}
           onDismiss={() => {
             setReview(undefined);

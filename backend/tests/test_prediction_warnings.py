@@ -91,3 +91,8 @@ def test_timeline_links_the_warning_order_and_calculates_lead_time(client, datab
     assert event["work_order_id"] == order_id
     assert event["prediction_warning"]["warning_lead_minutes"] == 75
     assert event["prediction_warning"]["forecast_until"] == "2024-06-11T12:00:00Z"
+
+    exact = client.get(f"/api/v1/assets/{asset_id}/timeline/", params={"warning_id": warning_id})
+    assert exact.status_code == 200 and exact.json()["items"] == [event]
+    other_asset = client.get(f"/api/v1/assets/{unrelated}/timeline/", params={"warning_id": warning_id})
+    assert other_asset.status_code == 200 and other_asset.json()["items"] == []
