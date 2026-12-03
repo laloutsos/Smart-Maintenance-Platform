@@ -7,6 +7,7 @@ from app.database import SessionLocal
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
 from app.services.anomaly_detector import detect_anomalies
+from app.services.prediction_warnings import record_prediction_warning
 
 
 def on_message(client, userdata, message):
@@ -24,7 +25,7 @@ def on_message(client, userdata, message):
         asset_id = int(topic_parts[2])
 
         # Check that the asset exists
-        asset = db.get(Asset, asset_id)
+        asset = db.get(Asset, asset_id, with_for_update=True)
 
         if asset is None:
             print(f"Asset {asset_id} not found!")
@@ -73,7 +74,9 @@ def on_message(client, userdata, message):
                     f"{work_order.title}"
                 )
 
-        # Commit measurement and alerts together
+        record_prediction_warning(db, asset, new_measurement)
+
+        # Commit measurement, alerts, and prediction history together
         db.commit()
         db.refresh(new_measurement)
 

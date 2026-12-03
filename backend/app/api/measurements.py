@@ -1,7 +1,9 @@
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.time_window import TimeWindow, to_utc
 from app.database import get_db
 from app.models.asset import Asset
 from app.models.sensor_measurement import SensorMeasurement
@@ -44,7 +46,8 @@ def create_measurement(
     )
 
     if measurement_data.measured_at is not None:
-        measurement.measured_at = measurement_data.measured_at
+        measured_at = measurement_data.measured_at
+        measurement.measured_at = to_utc(measured_at) if measured_at.tzinfo is not None else measured_at
 
     db.add(measurement)
     db.commit()
@@ -59,8 +62,10 @@ def create_measurement(
 )
 def get_measurements(
     asset_id: int,
+    time_window: TimeWindow,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
+    order: Literal["asc", "desc"] = Query(default="desc"),
     db: Session = Depends(get_db)
 ):
     asset = db.get(Asset, asset_id)
@@ -75,16 +80,21 @@ def get_measurements(
         SensorMeasurement.asset_id == asset_id
     )
 
+    start, end = time_window
+    if start is not None:
+        query = query.filter(SensorMeasurement.measured_at >= start)
+    if end is not None:
+        query = query.filter(SensorMeasurement.measured_at <= end)
+
+    ordering = (SensorMeasurement.measured_at.asc(), SensorMeasurement.id.asc())
+    if order == "desc":
+        ordering = (SensorMeasurement.measured_at.desc(), SensorMeasurement.id.desc())
+
     total = query.count()
-
     offset = (page - 1) * page_size
-
     measurements = (
         query
-        .order_by(
-            SensorMeasurement.measured_at.desc(),
-            SensorMeasurement.id.desc()
-        )
+        .order_by(*ordering)
         .offset(offset)
         .limit(page_size)
         .all()

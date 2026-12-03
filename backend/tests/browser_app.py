@@ -6,9 +6,10 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-from tests.support import app, create_test_database, get_db, telemetry_message
+from tests.support import app, create_test_database, demo_failure_model, get_db, telemetry_message
 from app.schemas.sensor_measurement import SensorMeasurementCreate
-from app.services import mqtt_subscriber
+from app.services import mqtt_subscriber, prediction_warnings
+from app.services.failure_prediction import get_failure_model
 
 
 database = create_test_database()
@@ -27,6 +28,8 @@ def get_test_db():
 
 app.dependency_overrides[get_db] = get_test_db
 mqtt_subscriber.SessionLocal = test_session
+app.dependency_overrides[get_failure_model] = demo_failure_model
+prediction_warnings.get_failure_model = demo_failure_model
 
 browser_app = FastAPI()
 browser_app.add_middleware(

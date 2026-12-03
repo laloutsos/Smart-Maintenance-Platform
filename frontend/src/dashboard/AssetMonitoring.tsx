@@ -1,14 +1,15 @@
 import { useRef, useState } from "react";
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import type { Asset, WorkOrder } from "../services/api";
+import type { Asset, AssetWithTelemetry, WorkOrder } from "../services/api";
 import { AssetDetails } from "./AssetDetails";
 import { AssetForm } from "./AssetForm";
 import { DetailsDialog } from "./DetailsDialog";
+import { TelemetryStatusDisplay } from "./TelemetryStatusDisplay";
 import { formatStatus, getAssetStatusClass } from "./display";
 import { useAssetSearch } from "./useAssetSearch";
 
 export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrderSaved, onViewTelemetry, onAssetSaved, onAssetDeleted }: {
-  assets: Asset[];
+  assets: AssetWithTelemetry[];
   assetTotal: number;
   loading: boolean;
   revision: number;
@@ -147,6 +148,7 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
                 <th scope="col" className="asset-extra">Location</th>
                 <th scope="col" className="asset-extra">Asset ID</th>
                 <th scope="col">Status</th>
+                <th scope="col">Telemetry</th>
               </tr>
             </thead>
             <tbody>
@@ -177,6 +179,7 @@ export function AssetMonitoring({ assets, assetTotal, loading, revision, onOrder
                       {formatStatus(asset.status)}
                     </span>
                   </td>
+                  <td><TelemetryStatusDisplay telemetry={asset.telemetry} /></td>
                 </tr>
               ))}
             </tbody>

@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from app.api.assets import router as assets_router
 from app.api.dashboard import router as dashboard_router
+from app.api.failure_predictions import router as failure_predictions_router
 from app.api.measurements import router as measurements_router
+from app.api.timeline import router as timeline_router
 from app.api.alerts import router as alerts_router
 from app.api.work_orders import router as work_orders_router
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +28,8 @@ app.add_middleware(
 app.include_router(dashboard_router)
 app.include_router(assets_router)
 app.include_router(measurements_router)
+app.include_router(failure_predictions_router)
+app.include_router(timeline_router)
 app.include_router(alerts_router)
 app.include_router(work_orders_router)
 

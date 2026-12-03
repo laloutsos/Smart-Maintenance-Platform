@@ -19,6 +19,10 @@ class WorkOrder(Base):
     __tablename__ = "work_orders"
 
     __table_args__ = (
+        UniqueConstraint("prediction_warning_id", name="uq_work_orders_prediction_warning_id"),
+        CheckConstraint(
+            "alert_id IS NULL OR prediction_warning_id IS NULL", name="ck_work_orders_single_source",
+        ),
         CheckConstraint(
             "priority IN ('low', 'medium', 'high', 'critical')",
             name="ck_work_orders_priority"
@@ -55,6 +59,11 @@ class WorkOrder(Base):
     alert_id: Mapped[int | None] = mapped_column(
         ForeignKey("alerts.id", ondelete="RESTRICT"),
         nullable=True
+    )
+
+    prediction_warning_id: Mapped[int | None] = mapped_column(
+        ForeignKey("prediction_warnings.id", name="fk_work_orders_prediction_warning_id", ondelete="RESTRICT"),
+        nullable=True,
     )
 
     title: Mapped[str] = mapped_column(

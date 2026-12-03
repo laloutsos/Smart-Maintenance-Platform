@@ -1,19 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import type { PaginatedResponse } from "../services/api";
 
 type ListResponse<T> = { request: string; page: number; data?: PaginatedResponse<T>; failed?: boolean };
 
-export function PaginatedDashboardList<T extends { id: number }>({
-  title, itemLabel, emptyMessage, loadPage, renderItem, revision = 0,
+export function PaginatedDashboardList<T extends { id: number | string }>({
+  title, itemLabel, singularItemLabel, emptyMessage, loadPage, renderItem, controls, revision = 0, pageSize = 20,
 }: {
   title: string;
   itemLabel: string;
+  singularItemLabel?: string;
   emptyMessage: string;
   loadPage: (options: { page: number; pageSize: number; signal: AbortSignal }) => Promise<PaginatedResponse<T>>;
   renderItem: (item: T) => ReactNode;
+  controls?: ReactNode;
   revision?: number;
+  pageSize?: number;
 }) {
+  const headingId = useId();
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [response, setResponse] = useState<ListResponse<T>>();
@@ -28,7 +32,7 @@ export function PaginatedDashboardList<T extends { id: number }>({
 
     async function load() {
       try {
-        const data = await loadPage({ page, pageSize: 20, signal });
+        const data = await loadPage({ page, pageSize, signal });
         if (signal.aborted) {
           return;
         }
@@ -53,15 +57,16 @@ export function PaginatedDashboardList<T extends { id: number }>({
 
     void load();
     return () => controller.abort();
-  }, [loadPage, page, request]);
+  }, [loadPage, page, pageSize, request]);
 
   return (
-    <section className="panel table-panel dashboard-list" aria-labelledby="dashboard-list-title">
+    <section className="panel table-panel dashboard-list" aria-labelledby={headingId}>
       <div className="panel-header">
-        <h3 id="dashboard-list-title">{title}</h3>
-        {data && <span className="view-all">{data.total} {itemLabel}</span>}
+        <h3 id={headingId}>{title}</h3>
+        {data && <span className="view-all">{data.total} {data.total === 1 ? singularItemLabel ?? itemLabel : itemLabel}</span>}
       </div>
 
+      {controls}
       {!current && !data && <p className="table-state" role="status">Loading {itemLabel}...</p>}
       {current?.failed && (
         <div className="table-state">

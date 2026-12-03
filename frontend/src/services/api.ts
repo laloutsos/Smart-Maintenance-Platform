@@ -9,6 +9,32 @@ export interface Asset {
     status: string;
 }
 
+export interface TelemetryStatus {
+    status: "recent" | "stale" | "no_readings";
+    last_measured_at: string | null;
+}
+
+export interface AssetWithTelemetry extends Asset {
+    telemetry: TelemetryStatus;
+}
+
+export type FailurePrediction =
+    | {
+        status: "ready";
+        model: string;
+        horizon_minutes: number;
+        measured_at: string;
+        forecast_until: string;
+        score: number;
+        threshold: number;
+        elevated: boolean;
+    }
+    | { status: "unsupported_asset" | "model_unavailable" | "insufficient_history" | "stale" };
+
+export function getFailurePrediction(assetId: number, signal: AbortSignal) {
+    return apiRequest<FailurePrediction>(`/api/v1/assets/${assetId}/failure-prediction`, { signal, cache: "no-store" });
+}
+
 export interface SensorMeasurement {
     id: number;
     asset_id: number;
@@ -58,6 +84,7 @@ export type WorkOrderPriority = (typeof workOrderPriorities)[number];
 export type WorkOrderStatus = (typeof workOrderStatuses)[number];
 
 export interface WorkOrder {
+    prediction_warning_id: number | null;
     id: number;
     asset_id: number;
     alert_id: number | null;
@@ -72,6 +99,30 @@ export interface WorkOrder {
     outcome: WorkOrderOutcome | null;
     failure_occurred_at: string | null;
 }
+
+export interface TimelineEvent {
+    id: string;
+    event_type: "alert_detected" | "confirmed_failure" | "maintenance_completed" | "prediction_warning";
+    occurred_at: string;
+    title: string;
+    alert_id: number | null;
+    work_order_id: number | null;
+    prediction_warning: {
+        id: number;
+        measured_at: string;
+        forecast_until: string;
+        score: number;
+        threshold: number;
+        model_version: string;
+        warning_lead_minutes: number | null;
+    } | null;
+}
+
+type PageRequest = {
+    page: number;
+    pageSize: number;
+    signal: AbortSignal;
+};
 
 export interface PaginatedResponse<T> {
     items: T[];
@@ -127,7 +178,11 @@ export function getAssets({ search = "", page = 1, signal }: {
     if (search) {
         params.set("search", search);
     }
-    return apiRequest<PaginatedResponse<Asset>>(`/api/v1/assets/?${params}`, { signal });
+    return apiRequest<PaginatedResponse<AssetWithTelemetry>>(`/api/v1/assets/?${params}`, { signal, cache: "no-store" });
+}
+
+export function getAsset(id: number, signal: AbortSignal) {
+    return apiRequest<AssetWithTelemetry>(`/api/v1/assets/${id}`, { signal, cache: "no-store" });
 }
 
 
@@ -177,11 +232,38 @@ export function updateAlertStatus(id: number, status: AlertStatus) {
     });
 }
 
+export function getMeasurements(assetId: number, { page = 1, pageSize, startAt, endAt, order, signal }: Omit<PageRequest, "page"> & {
+    page?: number;
+    startAt?: string;
+    endAt?: string;
+    order?: "asc" | "desc";
+}) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (startAt) {
+        params.set("start_at", startAt);
+    }
+    if (endAt) {
+        params.set("end_at", endAt);
+    }
+    if (order) {
+        params.set("order", order);
+    }
+
+    return apiRequest<PaginatedResponse<SensorMeasurement>>(`/api/v1/assets/${assetId}/measurements/?${params}`, { signal });
+}
+
 export function getRecentMeasurements(assetId: number, signal: AbortSignal, pageSize = 10) {
-    return apiRequest<PaginatedResponse<SensorMeasurement>>(
-        `/api/v1/assets/${assetId}/measurements/?page=1&page_size=${pageSize}`,
-        { signal }
-    );
+    return getMeasurements(assetId, { pageSize, signal });
+}
+
+export function getAssetTimeline(assetId: number, { page, pageSize, signal, eventType }: PageRequest & {
+    eventType?: TimelineEvent["event_type"];
+}) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (eventType) {
+        params.set("event_type", eventType);
+    }
+    return apiRequest<PaginatedResponse<TimelineEvent>>(`/api/v1/assets/${assetId}/timeline/?${params}`, { signal });
 }
 
 
@@ -203,9 +285,10 @@ export function getMaintenanceHistory(assetId: number, page: number, signal: Abo
 }
 
 // Fetch work orders
-export async function getWorkOrders({ assetId, alertIds, page = 1, pageSize = 100, signal }: {
+export async function getWorkOrders({ assetId, alertIds, predictionWarningId, page = 1, pageSize = 100, signal }: {
     assetId?: number;
     alertIds?: number[];
+    predictionWarningId?: number;
     page?: number;
     pageSize?: number;
     signal?: AbortSignal;
@@ -214,6 +297,9 @@ export async function getWorkOrders({ assetId, alertIds, page = 1, pageSize = 10
     if (assetId !== undefined) {
         params.set("asset_id", String(assetId));
     }
+    if (predictionWarningId !== undefined) {
+        params.set("prediction_warning_id", String(predictionWarningId));
+    }
     for (const id of alertIds ?? []) {
         params.append("alert_id", String(id));
     }
@@ -221,7 +307,8 @@ export async function getWorkOrders({ assetId, alertIds, page = 1, pageSize = 10
 }
 export function createWorkOrder(data: {
     asset_id: number;
-    alert_id: number;
+    alert_id?: number;
+    prediction_warning_id?: number;
     title: string;
     description: string;
     priority: WorkOrderPriority;

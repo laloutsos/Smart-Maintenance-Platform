@@ -1,5 +1,7 @@
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class AssetCreate(BaseModel):
@@ -20,8 +22,17 @@ class AssetResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class TelemetryStatus(BaseModel):
+    status: Literal["recent", "stale", "no_readings"]
+    last_measured_at: AwareDatetime | None
+
+
+class AssetReadResponse(AssetResponse):
+    telemetry: TelemetryStatus
+
+
 class AssetListResponse(BaseModel):
-    items: list[AssetResponse]
+    items: list[AssetReadResponse]
     total: int
     page: int
     page_size: int

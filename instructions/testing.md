@@ -1,6 +1,6 @@
 # SmartMaintain testing guide
 
-SmartMaintain has 34 backend test cases and four browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
+SmartMaintain has 53 backend test cases and seven browser tests. The backend suite checks API responses, stored records, and telemetry processing. The browser suite opens the React dashboard and follows the same steps a technician takes through the application.
 
 ## Run the tests
 
@@ -57,12 +57,15 @@ In [`test_delete_asset_preserves_linked_measurement`](../backend/tests/test_asse
 | Test file | Cases | What is verified |
 | --- | ---: | --- |
 | [`test_dashboard.py`](../backend/tests/test_dashboard.py) | 2 | Overview counts start at zero and include matching records beyond the first page of each list. |
-| [`test_assets.py`](../backend/tests/test_assets.py) | 7 | An asset with no history can be deleted. Measurements, alerts, and work orders each prevent deletion and stay accessible. Search ignores case, combines filters, and returns the correct page. Editing preserves the asset ID and updates search results. Blank required fields are rejected. |
-| [`test_measurements.py`](../backend/tests/test_measurements.py) | 6 | The health endpoint responds. Readings are scoped to one asset, sorted newest first, and paginated. Negative vibration, negative power, and a non-finite temperature each return `422`. Reading from or posting to an unknown asset returns `404`. |
+| [`test_assets.py`](../backend/tests/test_assets.py) | 12 | An asset with no history can be deleted. Measurements, alerts, and work orders each prevent deletion and stay accessible. Search ignores case, combines filters, and returns the correct page. Editing preserves the asset ID and updates search results. Blank required fields are rejected. Telemetry status covers missing readings, the five-minute boundary, time zones, backfilled and future-dated readings, and recovery after a fresh reading. |
+| [`test_measurements.py`](../backend/tests/test_measurements.py) | 7 | The health endpoint responds. Readings are scoped to one asset, sorted newest first, and paginated. Historical readings support inclusive time windows and ascending ordering. Negative vibration, negative power, and a non-finite temperature each return `422`. Reading from or posting to an unknown asset returns `404`. |
 | [`test_alerts.py`](../backend/tests/test_alerts.py) | 2 | An unsupported status returns `422` and preserves the existing status. Reading or updating an unknown alert returns `404`. |
 | [`test_telemetry.py`](../backend/tests/test_telemetry.py) | 6 | Four input sets check threshold boundaries and severity. The ingestion scenario checks alert grouping, occurrence counts, automatic work orders, priority escalation, and a new incident after resolution. Invalid readings and messages for an unknown asset leave the lists empty. |
 | [`test_work_orders.py`](../backend/tests/test_work_orders.py) | 10 | An alert accepts one linked work order. The API rejects an alert from another asset. Combined listing filters return the matching order. Completion supports an optional outcome. A confirmed failure appears in history, and later note edits preserve its timestamp and completion time. Invalid failure times are rejected, and switching to preventive maintenance clears the old failure time. |
 | [`test_maintenance_history.py`](../backend/tests/test_maintenance_history.py) | 1 | Only completed orders appear, the latest comes first, and pagination works. The endpoint returns the nearest qualifying readings from the same asset around completion. |
+| [`test_timeline.py`](../backend/tests/test_timeline.py) | 7 | Timeline events combine alerts, timestamped failures, and completed orders for one asset. The tests cover deterministic pagination, inclusive time bounds, an empty history, and validation of the time windows shared with measurements. |
+| [`test_failure_predictions.py`](../backend/tests/test_failure_predictions.py) | 4 | Live predictions score a complete hour of telemetry, ignore future readings, and report incomplete or stale history, unsupported equipment, and a missing model. |
+| [`test_prediction_warnings.py`](../backend/tests/test_prediction_warnings.py) | 2 | Consecutive elevated readings form one warning. A delayed packet preserves the warning, and an eligible linked failure displays the correct lead time. |
 
 A parametrized test runs the same assertions with several inputs. For example, the measurement validation function contributes three cases because pytest gives it three separate invalid readings.
 
@@ -93,12 +96,16 @@ The test server in [`browser_app.py`](../backend/tests/browser_app.py) mounts th
 
 The browser tests use one Playwright worker because they share a test server. A lock serializes access to its single SQLite connection. Each test starts with its own empty data set, and the application uses its normal routes for the actions performed in the dashboard.
 
-### The four browser scenarios
+### The seven browser scenarios
 
 1. **Navigation.** Open a direct link to Work Orders, check the selected menu item, and verify that the Assets view is absent. Switch to Alerts, then use browser Back and reload to confirm that the address restores the right view.
 2. **Equipment management.** Start with an empty inventory at a viewport width of 390 pixels. Add an asset, find it by location, edit its name and location, and verify that the old search stops matching. Cancel deletion once, then confirm it and check that the inventory becomes empty again.
 3. **Alert to maintenance history.** Send a warning reading through the test telemetry route. Open the alert, move it to in progress, and create its linked work order. Complete the order with a confirmed failure, a failure date, a diagnosis, and a record of the work performed. Check that the open work order count increases when the order is created and drops when it is completed. Open the asset's History tab and check the saved outcome, work performed, and corresponding reading. Try to delete the asset and check that the dashboard shows the history protection error.
 4. **Analytics.** Create two assets and give the first one two readings. Check the latest value and the reading count. Switch to an asset with an empty chart, save a new reading through the API, click Refresh, and check that the new value appears.
+5. **Event timeline.** Record a failure with readings at the event, at the edges of its two-hour window, and just outside that window. Add 31 newer readings. Select the failure and check that the chart marks the event and shows the five readings in its window, counting the reading at the event only once. Select the maintenance completion to check an empty window, then switch back to the latest readings.
+
+6. **Telemetry status.** Start with a machine showing **No readings**. Store an old reading and advance the browser clock to trigger a refresh, then check **Stale** in the Assets search results and Analytics. Send a new reading through the test MQTT route and verify that both views update to **Recent**.
+7. **ML warning to maintenance.** Seed an hour of pump readings and publish an elevated reading. On a narrow viewport, jump to Events, filter for ML warnings, create the warning's work order and complete it with findings. Check that the warning links back to the order and the timeline shows completed maintenance.
 
 The scenarios live in [`dashboard.spec.ts`](../frontend/tests/dashboard.spec.ts). Playwright finds controls by their labels or accessible roles, such as a button named **Save changes**. Its assertions wait for the expected state, which matters when a form saves or a search fetches results asynchronously.
 

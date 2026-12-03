@@ -7,10 +7,10 @@ SmartMaintain is a maintenance application for monitored equipment. It connects 
 | Page | What you can do |
 | --- | --- |
 | Overview | Review equipment, active alerts, and open work orders with totals calculated across the full database. |
-| Assets | Register equipment, search by name or location, and open a machine to review its readings, alerts, and maintenance history. |
+| Assets | Register equipment, search by name or location, and check telemetry status. Open a machine to review its readings, alerts, and maintenance history. |
 | Alerts | Browse and filter alerts by status. Inspect the triggering reading and threshold, mark an alert open, in progress, or resolved, and create or edit its linked work order. |
 | Work Orders | Browse and open maintenance tasks. Update status, record the technician's diagnosis and work performed, and complete the order with an optional outcome. |
-| Analytics | Select a machine to plot up to 30 stored temperature readings and view the most recent temperature, vibration, and power values. Refresh to fetch new readings. |
+| Analytics | Select a machine to see its telemetry status, live temperature readings, latest sensor values, and ML failure forecast. Select an event to inspect readings around the time it occurred. |
 
 ## Maintenance workflow
 
@@ -20,7 +20,21 @@ The MQTT subscriber stores timestamped readings, groups repeated threshold viola
 
 When recording an intervention, choose **Confirmed failure**, **Preventive maintenance**, or **No fault found**. A confirmed failure can include its date and time, if known. The asset history lists completed work orders by completion time and shows the outcome and technician's notes alongside the nearest reading at or before completion and the first one after it, within 24 hours on each side.
 
-Anomaly detection uses fixed thresholds. Machine-learning predictions are planned for a later stage.
+In **Analytics**, the **Event Timeline** lists events for the selected machine. Select an event to mark its time on the temperature chart and load readings from one hour before to one hour after. The chart loads up to 100 of the closest readings on each side, and the sensor panel shows the last reading in that window. Select **Latest readings** to return to the recent view. **Refresh** reloads readings for the current view.
+
+The asset timeline API lists alert detections, ML warning episodes, timestamped confirmed failures, and completed maintenance. Use `GET /api/v1/assets/{asset_id}/timeline/` to list events and `GET /api/v1/assets/{asset_id}/measurements/` to retrieve readings around an event. Both accept inclusive `start_at` and `end_at` timestamps with a timezone. The timeline also accepts an `event_type` filter. Measurements support `order=asc` for the earliest readings in a window.
+
+Live anomaly detection uses fixed thresholds. An offline experiment compares those rules with a failure predictor on simulated telemetry. Analytics can score live pump readings with the exported model.
+
+### Telemetry status
+
+**Assets** and **Analytics** show when each machine's latest measurement was taken. The indicator refreshes every 30 seconds while either view is open.
+
+- **Recent** means the latest reading is less than five minutes old.
+- **Stale** means the latest reading is five minutes old or older.
+- **No readings** means the machine has no stored measurement at or before the current time.
+
+The asset list and detail GET routes return a `telemetry` object with `status` and `last_measured_at`. The timestamp is in UTC, and the dashboard displays it in the browser's local time. Telemetry status tracks measurement freshness independently of equipment status and the historical chart window.
 
 ## Architecture
 
@@ -29,7 +43,8 @@ Anomaly detection uses fixed thresholds. Machine-learning predictions are planne
 | [frontend/](frontend/) | React and TypeScript dashboard served by Vite |
 | [backend/](backend/) | FastAPI, SQLAlchemy, and Alembic migrations for PostgreSQL |
 | [mosquitto/](mosquitto/) | MQTT broker configuration |
-| [simulator/](simulator/) | Python scripts that publish sample equipment telemetry |
+| [simulator/](simulator/) | Python scripts for live demo telemetry and synthetic training data |
+| [ml/](ml/) | Offline failure prediction experiments |
 
 ## Run locally
 
@@ -76,6 +91,75 @@ cd backend
 .\.venv\Scripts\python.exe simulator/multi_asset_simulator.py
 ```
 
+
+### Synthetic training data
+
+Generate a repeatable dataset for a first failure prediction experiment. Run this from the project root using Python 3.10 or later.
+
+```powershell
+python simulator/generate_training_data.py --output-dir simulator/generated/pump-demo
+```
+
+The generator uses the Python standard library and runs independently of the app. It simulates 30 pumps by default, sampled every five minutes. Some pumps develop gradual bearing wear and fail. Others operate for three days with changing loads and sensor noise. Use `--seed` and `--assets` to vary the dataset and select a fresh output directory for each run. The prediction horizon defaults to 60 minutes and can be set to 120 with `--horizon-minutes 120`.
+
+| File | Contents |
+| --- | --- |
+| `measurements.csv` | Timestamped temperature, vibration, and power readings for each synthetic pump. |
+| `failures.csv` | The failure time and cause assigned by the simulation. |
+| `training.csv` | The current value, one-hour mean, and one-hour change for each sensor. The target column, `failure_within_60m` or `failure_within_120m`, is 1 if a failure occurs within that horizon and 0 if the pump remains operational during that period. |
+
+The training features use readings through `window_end_at`. Each pump belongs to one of `train`, `validation`, or `test`, so evaluation can use pumps held out from training. Use the nine sensor feature columns as inputs. Keep the asset ID, timestamp, and split for grouping and inspection. The dataset is suitable for exercising the training and evaluation workflow. Estimating performance on physical equipment requires real measurements and verified failure records.
+
+
+### Offline failure prediction experiment
+
+Run the experiment from the project root after creating `simulator/generated/pump-demo` as shown above. The experiment uses Python 3.11 or later and its own requirements file.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r ml/requirements.txt
+.\.venv\Scripts\python.exe -m ml.run_experiment --data-dir simulator/generated/pump-demo
+```
+
+The [experiment](ml/run_experiment.py) fits `StandardScaler` and class-weighted L2 logistic regression on the training pumps. It uses the validation pumps to select the alert threshold that detects the most failures within a budget of one false alarm per 24 monitored pump-hours. It then scores the held-out pumps and compares the results with the app's temperature, vibration, and power thresholds.
+
+An alarm starts at the first positive prediction in a consecutive run for the same pump. An alarm detects a failure if it starts within the prediction horizon before the failure. The runner reads the horizon from the target column in `training.csv`. The report includes the number of failures detected, the median warning time, and the number of false alarm episodes. Add `--report simulator/generated/pump-demo/experiment.json` to save a new JSON report with the scores and fitted coefficients.
+
+To run the two-hour experiment on a fresh set of 100 pumps, generate a new dataset with a different seed.
+
+```powershell
+.\.venv\Scripts\python.exe simulator/generate_training_data.py --output-dir simulator/generated/pump-2h --horizon-minutes 120 --assets 100 --seed 43
+.\.venv\Scripts\python.exe -m ml.run_experiment --data-dir simulator/generated/pump-2h --report simulator/generated/pump-2h/experiment.json
+```
+
+Run the alarm evaluation and dataset horizon tests with `python -m unittest ml.test_experiment` from the project root with the experiment dependencies installed.
+
+### Helios Dairy live demo
+
+Generate the two-hour dataset above and export the fitted model from the project root.
+
+```powershell
+.\.venv\Scripts\python.exe -m ml.run_experiment --data-dir simulator/generated/pump-2h --model-output simulator/generated/live-model.json
+```
+
+With the app, Mosquitto and the MQTT subscriber running, start the demo in a separate terminal at the project root. Install `paho-mqtt` as shown in the telemetry simulator instructions.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m simulator.live_factory
+```
+
+The simulator registers five centrifugal pumps for a dairy plant and publishes temperature, vibration and power every five seconds. It fills any gaps in the initial hour of five-minute history, and reuses matching assets on restart. Press `Ctrl+C` in the simulator terminal to stop publishing.
+
+Open **Analytics** and select **HD-102 Pasteurizer Circulation Pump** to see a simulated wear scenario. **ML Failure Prediction** shows the score, latest input timestamp, and forecast horizon and refreshes about every five seconds. The API scores one reading per five-minute bucket from the past hour plus the latest reading. It reports when the history is incomplete or stale. The model score comes from training on synthetic pump data. The MQTT subscriber stores each elevated episode with its issue time, score, threshold, model version, and forecast deadline. Sensor rules still generate their own alerts and work orders.
+
+**Readings** and **Events** jump to the temperature chart and event history for the selected equipment. Use the event type filter to focus on ML warnings, sensor alerts, confirmed failures, or completed work. Selecting an event shows its surrounding readings.
+
+#### Review a warning at Helios Dairy
+
+1. Select **HD-102 Pasteurizer Circulation Pump** in Analytics and look for **Elevated risk**.
+2. Open **Events**, filter to **ML warning**, and choose **Review warning**. Inspect the score and forecast deadline.
+3. Create a work order for the warning and use the same dialog to set its status, record the diagnosis and work performed, and save the outcome. Reopening the warning opens its linked work order.
+4. Return to the timeline to see the warning and completed maintenance. A confirmed failure with a recorded time inside the forecast window also shows the warning lead time in minutes.
+
 ## Backend tests
 
 From the project root, install the development dependencies and run the test suite.
@@ -100,4 +184,4 @@ npx.cmd playwright install chromium
 npm.cmd run test:e2e
 ```
 
-Playwright starts the dashboard on port 4173 and an isolated FastAPI server on port 8010. Each browser test starts with an empty SQLite database in memory. The suite covers navigation, equipment management, the alert-to-maintenance workflow, and Analytics.
+Playwright starts the dashboard on port 4173 and an isolated FastAPI server on port 8010. Each browser test starts with an empty SQLite database in memory. The suite covers navigation, equipment management, the alert-to-maintenance workflow, recent and historical readings in Analytics, and telemetry status updates.

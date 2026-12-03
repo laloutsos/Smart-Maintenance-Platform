@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { getAssets } from "../services/api";
-import type { Asset, PaginatedResponse } from "../services/api";
+import type { AssetWithTelemetry, PaginatedResponse } from "../services/api";
 
 type SearchResponse = {
   query: string;
   page: number;
 } & (
-  | { data: PaginatedResponse<Asset>; error?: never }
+  | { data: PaginatedResponse<AssetWithTelemetry>; error?: never }
   | { data?: never; error: string }
 );
 

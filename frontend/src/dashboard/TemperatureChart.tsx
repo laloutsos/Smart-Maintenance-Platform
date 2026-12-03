@@ -9,17 +9,20 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { SensorMeasurement } from "../services/api";
+import type { SensorMeasurement, TimelineEvent } from "../services/api";
 import { formatDateTime } from "./display";
 
 const warningThreshold = 80;
+const eventMarkerColor = "#6044bc";
 const axisTime = new Intl.DateTimeFormat(undefined, {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
 });
 
-export function TemperatureChart({ readings, refreshAction, placeholder }: {
+export function TemperatureChart({ readings, actions, eventWindow, eventReadingLimit, placeholder }: {
   readings: SensorMeasurement[];
-  refreshAction?: ReactNode;
+  actions?: ReactNode;
+  eventWindow?: { event: TimelineEvent; timeRange: [number, number] };
+  eventReadingLimit?: number;
   placeholder: ReactNode;
 }) {
   const points = readings.map((reading) => ({
@@ -28,16 +31,23 @@ export function TemperatureChart({ readings, refreshAction, placeholder }: {
   })).reverse();
   const firstTime = points[0]?.time ?? 0;
   const lastTime = points.at(-1)?.time ?? 0;
-  const timeRange: [number, number] = firstTime === lastTime
+  const timeRange: [number, number] = eventWindow?.timeRange ?? (firstTime === lastTime
     ? [firstTime - 60_000, lastTime + 60_000]
-    : [firstTime, lastTime];
+    : [firstTime, lastTime]);
 
   return (
-    <div className="panel chart-panel">
+    <section className="panel chart-panel" aria-labelledby="temperature-monitoring-title">
       <div className="panel-header telemetry-readings-heading">
-        <h3>Temperature Monitoring</h3>
-        {refreshAction}
+        <h3 id="temperature-monitoring-title">Temperature Monitoring</h3>
+        {actions}
       </div>
+      {eventWindow && (
+        <div className="chart-event-summary">
+          <strong>{eventWindow.event.title}</strong>
+          <time dateTime={eventWindow.event.occurred_at}>{formatDateTime(eventWindow.event.occurred_at)}</time>
+          <span>One hour before to one hour after the event</span>
+        </div>
+      )}
 
       {points.length > 0 ? (
         <>
@@ -69,6 +79,15 @@ export function TemperatureChart({ readings, refreshAction, placeholder }: {
                   formatter={(value) => [`${value} °C`, "Temperature"]}
                 />
                 <ReferenceLine y={warningThreshold} ifOverflow="extendDomain" stroke="#ef8354" strokeDasharray="5 5" />
+                {eventWindow && (
+                  <ReferenceLine
+                    x={Date.parse(eventWindow.event.occurred_at)}
+                    className="chart-event-marker"
+                    stroke={eventMarkerColor}
+                    strokeWidth={2}
+                    strokeDasharray="4 3"
+                  />
+                )}
                 <Line
                   type="linear"
                   dataKey="temperature"
@@ -83,10 +102,20 @@ export function TemperatureChart({ readings, refreshAction, placeholder }: {
           </div>
           <div className="chart-footer">
             <span><span className="threshold-line" />Warning threshold {warningThreshold} &deg;C</span>
-            <span>Most recent {points.length === 1 ? "reading" : `${points.length} readings`}</span>
+            {eventWindow ? (
+              <>
+                <span><span className="event-line" />Selected event</span>
+                <span>
+                  {points.length} {points.length === 1 ? "reading" : "readings"}
+                  {eventReadingLimit && ` (up to ${eventReadingLimit} per side)`}
+                </span>
+              </>
+            ) : (
+              <span>Most recent {points.length === 1 ? "reading" : `${points.length} readings`}</span>
+            )}
           </div>
         </>
       ) : <div className="chart-container chart-placeholder">{placeholder}</div>}
-    </div>
+    </section>
   );
 }

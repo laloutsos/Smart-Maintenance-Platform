@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { getAssets, getDashboardSummary } from "../services/api";
-import type { Asset, DashboardSummary, PaginatedResponse } from "../services/api";
+import type { AssetWithTelemetry, DashboardSummary, PaginatedResponse } from "../services/api";
 
 type LoadResult<T> = { data: T; error?: never } | { data?: never; error: string };
 
 export function useDashboardData(
   includeOverview: boolean, workOrdersRevision: number, alertsRevision: number, assetsRevision: number,
+  assetListRefresh?: number,
 ) {
-  const [inventory, setInventory] = useState<LoadResult<PaginatedResponse<Asset>>>();
+  const [inventory, setInventory] = useState<LoadResult<PaginatedResponse<AssetWithTelemetry>>>();
   const [overview, setOverview] = useState<LoadResult<DashboardSummary>>();
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export function useDashboardData(
 
     void loadAssets();
     return () => controller.abort();
-  }, [includeOverview, assetsRevision]);
+  }, [includeOverview, assetsRevision, assetListRefresh]);
 
   useEffect(() => {
     if (!includeOverview) {

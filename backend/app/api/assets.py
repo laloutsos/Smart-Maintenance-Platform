@@ -5,17 +5,22 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.api.time_window import to_utc
 from app.database import get_db
 from app.models.alert import Alert
 from app.models.asset import Asset
+from app.models.prediction_warning import PredictionWarning
 from app.models.sensor_measurement import SensorMeasurement
 from app.models.work_order import WorkOrder
 from app.schemas.asset import (
     AssetCreate,
     AssetListResponse,
+    AssetReadResponse,
     AssetResponse,
+    TelemetryStatus,
 )
 from app.schemas.maintenance_history import MaintenanceHistoryEntry, MaintenanceHistoryResponse
+from app.services.prediction_warnings import TELEMETRY_STALE_AFTER
 
 
 MEASUREMENT_WINDOW_HOURS = 24
@@ -24,6 +29,39 @@ router = APIRouter(
     prefix="/api/v1/assets",
     tags=["Assets"]
 )
+
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def latest_measurement_at(as_of: datetime):
+    return (
+        select(SensorMeasurement.measured_at)
+        .where(
+            SensorMeasurement.asset_id == Asset.id,
+            SensorMeasurement.measured_at <= as_of,
+        )
+        .order_by(SensorMeasurement.measured_at.desc())
+        .limit(1)
+        .correlate(Asset)
+        .scalar_subquery()
+    )
+
+
+def asset_with_telemetry(
+    asset: Asset, last_measured_at: datetime | None, as_of: datetime,
+) -> AssetReadResponse:
+    telemetry_status = "no_readings"
+    if last_measured_at is not None:
+        last_measured_at = to_utc(last_measured_at)
+        telemetry_status = "recent" if as_of - last_measured_at < TELEMETRY_STALE_AFTER else "stale"
+
+    return AssetReadResponse(
+        **AssetResponse.model_validate(asset).model_dump(),
+        telemetry=TelemetryStatus(status=telemetry_status, last_measured_at=last_measured_at),
+    )
 
 
 # CREATE
@@ -93,8 +131,9 @@ def get_assets(
     # Calculate pagination
     offset = (page - 1) * page_size
 
-    assets = (
-        query
+    as_of = utc_now()
+    rows = (
+        query.add_columns(latest_measurement_at(as_of))
         .order_by(Asset.id.asc())
         .offset(offset)
         .limit(page_size)
@@ -104,7 +143,7 @@ def get_assets(
     total_pages = (total + page_size - 1) // page_size
 
     return AssetListResponse(
-        items=assets,
+        items=[asset_with_telemetry(asset, measured_at, as_of) for asset, measured_at in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -115,21 +154,19 @@ def get_assets(
 # READ ONE
 @router.get(
     "/{asset_id}",
-    response_model=AssetResponse
+    response_model=AssetReadResponse
 )
 def get_asset(
     asset_id: int,
     db: Session = Depends(get_db)
 ):
-    asset = db.get(Asset, asset_id)
+    as_of = utc_now()
+    row = db.query(Asset, latest_measurement_at(as_of)).filter(Asset.id == asset_id).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
 
-    if asset is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Asset not found"
-        )
-
-    return asset
+    asset, measured_at = row
+    return asset_with_telemetry(asset, measured_at, as_of)
 
 
 def measurement_within_window(
@@ -258,6 +295,7 @@ def delete_asset(
     for model, records in (
         (SensorMeasurement, "sensor measurements"),
         (Alert, "alerts"),
+        (PredictionWarning, "ML warnings"),
         (WorkOrder, "work orders"),
     ):
         if db.query(model.id).filter(model.asset_id == asset_id).first() is not None:

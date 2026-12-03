@@ -14,14 +14,18 @@ function savedFailureInput(value?: string | null): string {
 }
 
 type WorkOrderFormProps = (
-  | { order: WorkOrder; alert?: never }
-  | { alert: Alert; order?: never }
+  | { order: WorkOrder; alert?: never; warning?: never }
+  | { alert: Alert; order?: never; warning?: never }
+  | { warning: { assetId: number; id: number }; order?: never; alert?: never }
 ) & {
   onSaved: (order: WorkOrder, created: boolean) => void;
   onCreateConflict?: () => void;
 };
 
-export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkOrderFormProps) {
+export function WorkOrderForm({ alert, warning, order, onSaved, onCreateConflict }: WorkOrderFormProps) {
+  const source = alert
+    ? { asset_id: alert.asset_id, alert_id: alert.id }
+    : warning ? { asset_id: warning.assetId, prediction_warning_id: warning.id } : undefined;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -79,19 +83,13 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
         setOutcome(updatedOrder.outcome ?? "");
         setFailureTime(savedFailureInput(updatedOrder.failure_occurred_at));
         onSaved(updatedOrder, false);
-      } else if (alert && priority) {
-        const createdOrder = await createWorkOrder({
-          asset_id: alert.asset_id,
-          alert_id: alert.id,
-          title,
-          description,
-          priority,
-        });
+      } else if (source && priority) {
+        const createdOrder = await createWorkOrder({ ...source, title, description, priority });
         onSaved(createdOrder, true);
       }
       setSaved(true);
     } catch (err) {
-      if (alert && onCreateConflict && err instanceof ApiError && err.status === 409) {
+      if ((alert || warning) && onCreateConflict && err instanceof ApiError && err.status === 409) {
         onCreateConflict();
       } else {
         setError(err instanceof Error ? err.message : "Could not save work order.");
@@ -162,11 +160,11 @@ export function WorkOrderForm({ alert, order, onSaved, onCreateConflict }: WorkO
             <>
               <label>
                 Title
-                <input name="title" required minLength={3} maxLength={150} />
+                <input name="title" required minLength={3} maxLength={150} defaultValue={warning ? "Inspect pump after ML warning" : undefined} />
               </label>
               <label>
                 Description
-                <textarea name="description" rows={3} required />
+                <textarea name="description" rows={3} required defaultValue={warning ? "Inspect the pump and record the findings and work performed." : undefined} />
               </label>
               <label>
                 Priority

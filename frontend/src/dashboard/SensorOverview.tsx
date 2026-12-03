@@ -9,11 +9,14 @@ const sensors = [
 ] as const;
 const formatValue = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export function SensorOverview({ measurement }: { measurement?: SensorMeasurement }) {
+export function SensorOverview({ measurement, eventWindow = false }: {
+  measurement?: SensorMeasurement;
+  eventWindow?: boolean;
+}) {
   return (
     <div className="panel sensor-panel">
       <div className="panel-header">
-        <h3>Sensor Overview</h3>
+        <h3>{eventWindow ? "Last Reading in Window" : "Sensor Overview"}</h3>
       </div>
 
       <div className="sensor-list">

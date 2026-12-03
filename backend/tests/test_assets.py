@@ -1,3 +1,10 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.api import assets
+
+
 def test_delete_asset_without_history(client, asset_id):
     asset_url = f"/api/v1/assets/{asset_id}"
 
@@ -88,3 +95,74 @@ def test_asset_rejects_blank_fields(client, asset_id):
     assert client.post("/api/v1/assets/", json=invalid).status_code == 422
     assert client.put(f"/api/v1/assets/{asset_id}", json=invalid).status_code == 422
     assert client.get(f"/api/v1/assets/{asset_id}").json()["name"] == "Test pump"
+
+
+@pytest.fixture
+def telemetry_time(monkeypatch):
+    now = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(assets, "utc_now", lambda: now)
+    return now
+
+
+def post_reading(client, asset_id, measured_at):
+    result = client.post(
+        f"/api/v1/assets/{asset_id}/measurements/",
+        json={
+            "temperature_c": 72,
+            "vibration_mm_s": 1.5,
+            "power_kw": 4.2,
+            "measured_at": measured_at.isoformat(),
+        },
+    )
+    assert result.status_code == 201, result.text
+
+
+def test_asset_telemetry_without_readings(client, asset_id):
+    response = client.get(f"/api/v1/assets/{asset_id}")
+    assert response.status_code == 200
+    assert response.json()["telemetry"] == {"status": "no_readings", "last_measured_at": None}
+    assert client.get("/api/v1/assets/9999").status_code == 404
+
+
+@pytest.mark.parametrize(("seconds_old", "expected_status"), [
+    (299, "recent"),
+    (300, "stale"),
+    (301, "stale"),
+])
+def test_asset_telemetry_at_five_minute_boundary(client, asset_id, telemetry_time, seconds_old, expected_status):
+    when = telemetry_time - timedelta(seconds=seconds_old)
+    post_reading(client, asset_id, when.astimezone(timezone(timedelta(hours=2))))
+
+    response = client.get(f"/api/v1/assets/{asset_id}")
+    assert response.status_code == 200
+    assert response.json()["telemetry"] == {
+        "status": expected_status,
+        "last_measured_at": when.isoformat().replace("+00:00", "Z"),
+    }
+
+
+def test_asset_list_telemetry_uses_each_assets_latest_observed_time(client, make_asset, telemetry_time):
+    active = make_asset("North pump")
+    inactive = make_asset("South pump")
+    empty = make_asset("East pump")
+    recent = telemetry_time - timedelta(minutes=1)
+    old = telemetry_time - timedelta(minutes=30)
+    post_reading(client, active, recent)
+    post_reading(client, active, old)
+    post_reading(client, inactive, old)
+    post_reading(client, inactive, telemetry_time + timedelta(days=1))
+
+    response = client.get("/api/v1/assets/", params={"search": "pump"})
+    assert response.status_code == 200
+    telemetry = {asset["id"]: asset["telemetry"] for asset in response.json()["items"]}
+    assert telemetry == {
+        active: {"status": "recent", "last_measured_at": recent.isoformat().replace("+00:00", "Z")},
+        inactive: {"status": "stale", "last_measured_at": old.isoformat().replace("+00:00", "Z")},
+        empty: {"status": "no_readings", "last_measured_at": None},
+    }
+
+    post_reading(client, inactive, recent)
+    page = client.get("/api/v1/assets/", params={"page": 2, "page_size": 1}).json()
+    assert page["total"] == 3
+    assert [item["id"] for item in page["items"]] == [inactive]
+    assert page["items"][0]["telemetry"]["status"] == "recent"

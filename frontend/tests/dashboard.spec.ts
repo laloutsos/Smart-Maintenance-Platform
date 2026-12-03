@@ -157,3 +157,130 @@ test("analytics switches equipment and refreshes the latest reading", async ({ p
   await expect(page.getByText("55 \u00b0C", { exact: true })).toBeVisible();
   await expect(page.getByText("Most recent reading", { exact: true })).toBeVisible();
 });
+
+test("analytics shows readings around a failure older than the latest 30 readings", async ({ page, request }) => {
+  const assetId = await createAsset(request, "Cooling pump");
+  const failureTime = "2024-06-11T12:00:00Z";
+  const historicalReadings = [
+    ["2024-06-11T10:59:59Z", 50],
+    ["2024-06-11T11:00:00Z", 60],
+    ["2024-06-11T11:30:00Z", 65],
+    [failureTime, 82],
+    ["2024-06-11T12:30:00Z", 70],
+    ["2024-06-11T13:00:00Z", 68],
+    ["2024-06-11T13:00:01Z", 53],
+  ] as const;
+  for (const [timestamp, temperature] of historicalReadings) {
+    await postReading(request, assetId, temperature, timestamp);
+  }
+  for (let minute = 0; minute < 31; minute++) {
+    const timestamp = new Date(Date.UTC(2024, 5, 12, 12, minute)).toISOString();
+    await postReading(request, assetId, 73, timestamp);
+  }
+
+  const orderResponse = await request.post(`${apiUrl}/api/v1/work-orders/`, {
+    data: { asset_id: assetId, title: "Replace pump seal", description: "Repair a leaking seal." },
+  });
+  expect(orderResponse.status()).toBe(201);
+  const order: { id: number } = await orderResponse.json();
+  const outcome = await request.patch(`${apiUrl}/api/v1/work-orders/${order.id}`, {
+    data: { status: "completed", outcome: "confirmed_failure", failure_occurred_at: failureTime },
+  });
+  expect(outcome.status()).toBe(200);
+
+  await page.goto("/#analytics");
+  const chart = page.getByRole("region", { name: "Temperature Monitoring" });
+  await expect(chart.getByText("Most recent 30 readings")).toBeVisible();
+  await expect(page.getByText("73 \u00b0C", { exact: true })).toBeVisible();
+
+  const timeline = page.getByRole("region", { name: "Event Timeline" });
+  const failure = timeline.getByRole("button", { name: /Confirmed failure.*Replace pump seal/ });
+  await failure.click();
+  await expect(failure).toHaveAttribute("aria-pressed", "true");
+  await expect(chart.locator("time")).toHaveAttribute("datetime", failureTime);
+  const marker = chart.locator(".chart-event-marker line");
+  await expect(marker).toHaveAttribute("x", String(Date.parse(failureTime)));
+  await expect(marker).toHaveAttribute("x1", /^\d+(\.\d+)?$/);
+  await expect(chart.getByText("5 readings", { exact: true })).toBeVisible();
+  await expect(page.getByText("68 \u00b0C", { exact: true })).toBeVisible();
+
+  await timeline.getByRole("button", { name: /Maintenance completed.*Replace pump seal/ }).click();
+  await expect(chart.getByText("No sensor readings recorded within one hour of this event.")).toBeVisible();
+
+  await chart.getByRole("button", { name: "Latest readings" }).click();
+  await expect(chart.getByText("Most recent 30 readings")).toBeVisible();
+  await expect(chart.locator(".chart-event-marker")).toHaveCount(0);
+  await expect(timeline.getByRole("button", { pressed: true })).toHaveCount(0);
+  await expect(page.getByText("73 \u00b0C", { exact: true })).toBeVisible();
+});
+
+test("telemetry status updates when readings age or resume", async ({ page, request }) => {
+  const assetId = await createAsset(request, "Telemetry pump");
+
+  await page.clock.install();
+  await page.goto("/#assets");
+  const assetRow = page.getByRole("row", { name: /Telemetry pump/ });
+  await expect(assetRow.getByText("No readings", { exact: true })).toBeVisible();
+
+  await page.getByRole("searchbox").fill("Telemetry pump");
+  await expect(page.getByRole("status").filter({ hasText: "1 result" })).toBeVisible();
+
+  const oldReading = "2024-06-11T12:00:00Z";
+  await postReading(request, assetId, 68, oldReading);
+  await page.clock.fastForward(30_000);
+  await expect(assetRow.getByText("Stale", { exact: true })).toBeVisible();
+  await expect(assetRow.locator("time")).toHaveAttribute("datetime", oldReading);
+
+  await page.getByRole("link", { name: "Analytics", exact: true }).click();
+  const status = page.getByRole("region", { name: "Telemetry Status" });
+  await expect(status.getByText("Stale", { exact: true })).toBeVisible();
+  await expect(status.locator("time")).toHaveAttribute("datetime", oldReading);
+
+  const incoming = await request.post(`${apiUrl}/__tests__/telemetry/${assetId}`, {
+    data: { temperature_c: 70, vibration_mm_s: 2, power_kw: 4 },
+  });
+  expect(incoming.status()).toBe(204);
+
+  await page.clock.fastForward(30_000);
+  await expect(status.getByText("Recent", { exact: true })).toBeVisible();
+  await expect(status.locator("time")).not.toHaveAttribute("datetime", oldReading);
+
+  await page.getByRole("link", { name: "Assets", exact: true }).click();
+  await expect(assetRow.getByText("Recent", { exact: true })).toBeVisible();
+});
+
+
+test("technician opens and completes a work order from an ML warning", async ({ page, request }) => {
+  const assetId = await createAsset(request, "HD-102 Pasteurizer Circulation Pump");
+  const now = Date.now() - 15_000;
+  for (let step = 12; step > 0; step--) {
+    await postReading(request, assetId, 60, new Date(now - step * 300_000).toISOString());
+  }
+  const measurement = await request.post(`${apiUrl}/__tests__/telemetry/${assetId}`, {
+    data: { temperature_c: 75, vibration_mm_s: 2, power_kw: 4, measured_at: new Date(now).toISOString() },
+  });
+  expect(measurement.status()).toBe(204);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#analytics");
+  await page.getByRole("button", { name: "Events", exact: true }).click();
+  const timeline = page.getByRole("region", { name: "Event Timeline" });
+  await timeline.getByRole("combobox", { name: "Event type" }).selectOption("prediction_warning");
+  await expect(timeline.getByRole("button", { name: /ML warning Score/ })).toBeVisible();
+  await timeline.getByRole("button", { name: "Review warning" }).click();
+
+  const review = page.getByRole("dialog", { name: "Review ML warning" });
+  await review.getByRole("button", { name: "Create work order" }).click();
+  await expect(review.getByText("Work order saved.")).toBeVisible();
+  await review.getByRole("combobox", { name: "Status", exact: true }).selectOption("completed");
+  await review.getByRole("combobox", { name: "Maintenance outcome (optional)" }).selectOption("preventive_maintenance");
+  await review.getByLabel("Diagnosis (optional)").fill("Simulated bearing wear");
+  await review.getByLabel("Work performed (optional)").fill("Replaced test bearing");
+  await review.getByRole("button", { name: "Save changes" }).click();
+  await expect(review.getByText("Work order saved.")).toBeVisible();
+  await review.getByRole("button", { name: "Close" }).click();
+
+  await expect(timeline.getByRole("button", { name: /Review WO-/ })).toBeVisible();
+  await timeline.getByRole("combobox", { name: "Event type" }).selectOption("maintenance_completed");
+  await expect(timeline.getByRole("button", { name: /Maintenance completed.*Inspect pump after ML warning/ })).toBeVisible();
+});
